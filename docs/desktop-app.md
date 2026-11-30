@@ -45,7 +45,7 @@ Nanti GitHub Actions menjalankan langkah 1–3 otomatis.
 
 ## Windows
 
-Panduan pemasangan untuk pengguna: [install-windows.md](install-windows.md).
+Panduan pemasangan untuk pengguna: [Windows](install-windows.md), [Mac](install-mac.md).
 
 
 - **Installer:** `WKND-Deck-Setup-<versi>-x64.exe`, dibuat GitHub Actions di mesin Windows (workflow [Windows](../.github/workflows/windows.yml)) setiap push ke `main`, dan tersedia sebagai artifact. Untuk melampirkannya ke rilis: Actions → Windows → Run workflow, isi tag rilis (misalnya `v0.1.2`).
