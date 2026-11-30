@@ -45,6 +45,9 @@ Nanti GitHub Actions menjalankan langkah 1–3 otomatis.
 
 ## Windows
 
+Panduan pemasangan untuk pengguna: [install-windows.md](install-windows.md).
+
+
 - **Installer:** `WKND-Deck-Setup-<versi>-x64.exe`, dibuat GitHub Actions di mesin Windows (workflow [Windows](../.github/workflows/windows.yml)) setiap push ke `main`, dan tersedia sebagai artifact. Untuk melampirkannya ke rilis: Actions → Windows → Run workflow, isi tag rilis (misalnya `v0.1.2`).
 - **Pemasangan:** sekali klik, untuk user itu saja (tanpa hak admin), ke `%LOCALAPPDATA%\Programs\WKND Deck`. Installer belum ditandatangani, jadi SmartScreen bertanya sekali: "More info" → "Run anyway".
 - **Update:** sama dengan Mac. Bundle-nya JavaScript murni, jadi satu `latest.json` melayani Mac dan Windows.
