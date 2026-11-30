@@ -28,7 +28,7 @@ Kalau suatu bundle butuh cangkang lebih baru (`shellApi` naik), app menawarkan h
 ```sh
 npm run desktop                 # build lengkap lalu buka app (development)
 npm run desktop:quick           # pakai build web terakhir
-npm run desktop:package         # build + bungkus: dist-desktop/app/WKND Deck-<versi>-arm64.dmg
+npm run desktop:package         # build + bungkus untuk OS ini: .dmg (Mac arm64) atau WKND-Deck-Setup-<versi>-x64.exe (Windows)
 npm run desktop:release-bundle  # dari dist-desktop/bundle: zip + latest.json di dist-desktop/release/
 npm run test:desktop            # test verifikasi dan pemasangan update
 ```
@@ -42,6 +42,14 @@ npm run test:desktop            # test verifikasi dan pemasangan update
 App mengecek `https://github.com/xfrz-ai/deck-builder/releases/latest/download/latest.json` 10 detik setelah dibuka, lalu setiap 6 jam. Update diunduh di belakang layar, lalu user diminta restart (atau update dipakai saat app dibuka berikutnya). Untuk menguji dengan feed lain: `WKND_DECK_UPDATE_URL=http://… open "WKND Deck.app"`.
 
 Nanti GitHub Actions menjalankan langkah 1–3 otomatis.
+
+## Windows
+
+- **Installer:** `WKND-Deck-Setup-<versi>-x64.exe`, dibuat GitHub Actions di mesin Windows (workflow [Windows](../.github/workflows/windows.yml)) setiap push ke `main`, dan tersedia sebagai artifact. Untuk melampirkannya ke rilis: Actions → Windows → Run workflow, isi tag rilis (misalnya `v0.1.2`).
+- **Pemasangan:** sekali klik, untuk user itu saja (tanpa hak admin), ke `%LOCALAPPDATA%\Programs\WKND Deck`. Installer belum ditandatangani, jadi SmartScreen bertanya sekali: "More info" → "Run anyway".
+- **Update:** sama dengan Mac. Bundle-nya JavaScript murni, jadi satu `latest.json` melayani Mac dan Windows.
+- **Agen:** Claude Code untuk Windows (butuh Git for Windows, yang dipakai Claude Code untuk menjalankan perintah) atau Codex CLI. App menemukan `claude.exe` dari installer Claude dan CLI dari npm (`%APPDATA%\npm`); wrapper `.cmd` dari npm dijalankan lewat Node supaya prompt tidak rusak. Perintah `wknd-deck` untuk agen tersedia sebagai script Git Bash dan `wknd-deck.cmd`.
+- **Belum diuji tangan:** test dan build jalan di CI Windows, tetapi alur di layar (Create with AI, render, export) baru diuji di Mac.
 
 ## Kunci tanda tangan bundle — WAJIB dibackup
 
