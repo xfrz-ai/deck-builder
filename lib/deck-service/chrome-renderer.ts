@@ -18,6 +18,12 @@ const CHROME_PATHS = [
   "/usr/bin/google-chrome",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
+  ...(process.platform === "win32"
+    ? [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean).flatMap((base) => [
+      `${base}\\Google\\Chrome\\Application\\chrome.exe`,
+      `${base}\\Microsoft\\Edge\\Application\\msedge.exe`,
+    ])
+    : []),
 ];
 // Chrome closes after this long without a render.
 const IDLE_MS = 60_000;

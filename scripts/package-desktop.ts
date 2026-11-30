@@ -1,11 +1,18 @@
-// Packages dist-desktop/ (from build-desktop.ts) into the macOS app:
-// dist-desktop/app/WKND Deck-<version>-arm64.dmg and .zip, plus the .app in
-// dist-desktop/app/mac-arm64/. WKND_DECK_APP_OUT writes them elsewhere, e.g.
-// while a release upload is still reading dist-desktop/app/.
+// Packages dist-desktop/ (from build-desktop.ts) into the desktop app for the
+// machine it runs on:
+// - macOS: dist-desktop/app/WKND Deck-<version>-arm64.dmg and .zip, plus the
+//   .app in dist-desktop/app/mac-arm64/.
+// - Windows: dist-desktop/app/WKND-Deck-Setup-<version>-x64.exe, an installer
+//   that needs no admin rights (it installs for the current user).
+// WKND_DECK_APP_OUT writes them elsewhere, e.g. while a release upload is
+// still reading dist-desktop/app/.
 //
 // The app holds only the shell and the bundle (no node_modules: everything is
-// bundled). It is ad-hoc signed, which Apple Silicon requires to run at all;
-// with a Developer ID certificate it can later be signed and notarized.
+// bundled). The Mac app is ad-hoc signed, which Apple Silicon requires to run
+// at all; with a Developer ID certificate it can later be signed and
+// notarized. The Windows installer is unsigned, so SmartScreen asks once
+// ("More info" → "Run anyway") until it is signed with a code signing
+// certificate.
 
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -35,8 +42,9 @@ async function main() {
     main: "shell.cjs",
   }, null, 2));
 
+  const windows = process.platform === "win32";
   await build({
-    targets: Platform.MAC.createTarget(["dmg", "zip"], Arch.arm64),
+    targets: windows ? Platform.WINDOWS.createTarget(["nsis"], Arch.x64) : Platform.MAC.createTarget(["dmg", "zip"], Arch.arm64),
     projectDir: stage,
     config: {
       appId: "com.weekendinc.wknd-deck",
@@ -60,6 +68,16 @@ async function main() {
         notarize: false,
       },
       dmg: { title: "WKND Deck" },
+      win: {
+        // The full square artwork; electron-builder makes the .ico from it.
+        icon: join(root, "electron/icon-source.png"),
+        artifactName: "WKND-Deck-Setup-${version}-${arch}.${ext}",
+      },
+      nsis: {
+        oneClick: true,
+        perMachine: false,
+        shortcutName: "WKND Deck",
+      },
       publish: null,
     },
   });

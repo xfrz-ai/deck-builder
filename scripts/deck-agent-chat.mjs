@@ -11,9 +11,9 @@
 // user can open the deck in the editor while it builds and come back to the
 // chat later. Chats live in memory and end when the bridge restarts.
 
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { prependPath, spawnCommand } from "./agent-command.mjs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import { activeAgent, AgentError, AGENTS, agentEnv, codexArgs, getAgentState, isAgentId, NO_AGENT_MESSAGE, setActiveAgent } from "./agents.mjs";
 import { deckMcpServer } from "./deck-mcp-config.mjs";
-import { wkndDeckCommand, wkndDeckShim, wkndDeckSkillDir } from "./wknd-deck-command.mjs";
+import { wkndDeckCmdShim, wkndDeckCommand, wkndDeckShim, wkndDeckSkillDir } from "./wknd-deck-command.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DATA_DIR = resolve(process.env.DECK_DATA_DIR ?? join(ROOT, ".deck-builder"));
@@ -69,14 +69,15 @@ function cliWorkspace(chat) {
     const shim = join(chat.workDir, "bin", "wknd-deck");
     writeFileSync(shim, wkndDeckShim(cli, DATA_DIR));
     chmodSync(shim, 0o755);
+    // Codex on Windows runs commands in PowerShell, which finds `.cmd` files.
+    if (process.platform === "win32") writeFileSync(`${shim}.cmd`, wkndDeckCmdShim(cli, DATA_DIR));
   }
   // Copied every turn, so edits to the skill apply to the next message; files
   // taken out of the skill disappear too.
   const skill = join(chat.workDir, ".claude/skills/wknd-deck");
   rmSync(skill, { recursive: true, force: true });
   cpSync(wkndDeckSkillDir(ROOT), skill, { recursive: true });
-  const env = agentEnv();
-  env.PATH = `${join(chat.workDir, "bin")}:${env.PATH}`;
+  const env = prependPath(agentEnv(), [join(chat.workDir, "bin")]);
   env.DECK_DATA_DIR = DATA_DIR;
   return { cwd: chat.workDir, env };
 }
@@ -310,7 +311,7 @@ function startTurn(chat, message, editor = null) {
   const { args, handle } = chat.agent === "codex" ? codexTurn(chat) : claudeTurn(chat);
   console.log(`→ [deck-agent:${chat.agent}] ${message.slice(0, 80).replace(/\s+/g, " ")}`);
   const { cwd, env } = chat.agent === "claude-cli" ? cliWorkspace(chat) : { cwd: WORK_DIR, env: agentEnv() };
-  const child = spawn(agent.command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawnCommand(agent.command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   chat.child = child;
   const turn = { done: false, lastError: "" };
   let stderr = "";

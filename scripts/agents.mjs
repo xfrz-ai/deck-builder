@@ -3,7 +3,6 @@
 // active; the choice is stored next to the decks (agent-settings.json) and
 // applies to every AI feature (Create with AI, slide chat, document import).
 
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -12,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { spawnCommand } from "./agent-command.mjs";
 import { wkndDeckCommand } from "./wknd-deck-command.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -95,7 +95,7 @@ function run(command, args) {
     };
     let child;
     try {
-      child = spawn(command, args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["ignore", "pipe", "pipe"] });
+      child = spawnCommand(command, args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
       finish({ code: null, error });
       return;
@@ -251,7 +251,7 @@ function runClaudeOnce(systemPrompt, prompt, timeoutMs) {
   if (process.env.AI_BRIDGE_MODEL) args.push("--model", process.env.AI_BRIDGE_MODEL);
 
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("claude", args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawnCommand("claude", args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -288,7 +288,7 @@ function runCodexOnce(systemPrompt, prompt, timeoutMs) {
   const args = ["exec", "--ephemeral", ...codexArgs({ instructions: systemPrompt }), "-"];
 
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("codex", args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawnCommand("codex", args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"] });
     let stderr = "";
     let answer = "";
     let failure = "";

@@ -1,0 +1,52 @@
+# Tests the project on Windows and builds the Windows installer
+# (WKND-Deck-Setup-<version>-x64.exe), kept as a workflow artifact. Run it by
+# hand with a release tag to attach the installer to that GitHub release.
+#
+# The installer's built-in bundle is not signed (the signing key never leaves
+# the release machine); the app trusts its built-in bundle and checks the
+# signature only of the updates it downloads.
+name: Windows
+
+on:
+  push:
+    branches: [main, windows-support]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag to attach the installer to, such as v0.1.2. Leave empty to keep it as an artifact only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npm run test:deck-agent
+      - run: npm run test:desktop
+      - run: npm run test:import
+      - name: Build the app
+        run: npx tsx scripts/build-desktop.ts
+      - name: Package the installer
+        run: npx tsx scripts/package-desktop.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wknd-deck-windows
+          path: dist-desktop/app/*.exe
+          if-no-files-found: error
+      - name: Attach to the release
+        if: ${{ inputs.release != '' && inputs.release != null }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release }}" dist-desktop/app/*.exe --clobber

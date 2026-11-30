@@ -19,8 +19,20 @@ function loginShellPath() {
 }
 
 export async function fixPath() {
-  if (process.platform === "win32") return;
   const home = homedir();
+  if (process.platform === "win32") {
+    // Windows apps get the PATH saved for the user, but a CLI installed since
+    // they logged in is only on it after the next login, so the usual install
+    // folders are added: Claude Code's own installer and npm's global folder.
+    const key = Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ?? "Path";
+    const known = [
+      join(home, ".local", "bin"),
+      ...(process.env.APPDATA ? [join(process.env.APPDATA, "npm")] : []),
+    ];
+    const current = (process.env[key] ?? "").split(delimiter);
+    process.env[key] = [...new Set([...current, ...known])].filter(Boolean).join(delimiter);
+    return;
+  }
   // Common install locations, in case the shell can't be asked.
   const known = [
     join(home, ".local", "bin"),

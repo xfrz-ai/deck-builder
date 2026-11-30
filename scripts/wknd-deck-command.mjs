@@ -34,16 +34,33 @@ export function wkndDeckCommand(root) {
 }
 
 // A shell script that runs the CLI against the decks in `dataDir`. The agent
-// calls it as `wknd-deck`, from a bin folder on its PATH.
-export function wkndDeckShim(cli, dataDir) {
+// calls it as `wknd-deck`, from a bin folder on its PATH. On Windows, Claude
+// Code runs it in Git Bash, which takes Windows paths with forward slashes.
+export function wkndDeckShim(cli, dataDir, platform = process.platform) {
+  const path = (value) => (platform === "win32" ? String(value).replaceAll("\\", "/") : String(value));
   const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
   return [
     "#!/bin/sh",
-    `export DECK_DATA_DIR=${quote(dataDir)}`,
-    ...Object.entries(cli.env).map(([name, value]) => `export ${name}=${quote(value)}`),
-    `exec ${[cli.command, ...cli.args].map(quote).join(" ")} "$@"`,
+    `export DECK_DATA_DIR=${quote(path(dataDir))}`,
+    ...Object.entries(cli.env).map(([name, value]) => `export ${name}=${quote(path(value))}`),
+    `exec ${[cli.command, ...cli.args].map((value) => quote(path(value))).join(" ")} "$@"`,
     "",
   ].join("\n");
+}
+
+// The same for cmd.exe and PowerShell on Windows (`wknd-deck.cmd`), where
+// Codex runs its commands.
+export function wkndDeckCmdShim(cli, dataDir) {
+  // In a .cmd file "%" starts a variable, so a literal one is doubled.
+  const value = (text) => String(text).replaceAll("%", "%%");
+  return [
+    "@echo off",
+    "setlocal",
+    `set "DECK_DATA_DIR=${value(dataDir)}"`,
+    ...Object.entries(cli.env).map(([name, text]) => `set "${name}=${value(text)}"`),
+    `${[cli.command, ...cli.args].map((part) => `"${value(part)}"`).join(" ")} %*`,
+    "",
+  ].join("\r\n");
 }
 
 export function wkndDeckSkillDir(root) {
