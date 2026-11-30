@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, readdir, rename, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { isPresentation } from "@/lib/presentation/validation";
@@ -71,6 +71,13 @@ export class FileRepository {
 
   async ids() {
     return (await readdir(join(this.directory, "decks"))).filter(file => file.endsWith(".json") && idSchema.safeParse(file.slice(0, -5)).success).map(file => file.slice(0, -5));
+  }
+
+  // Deck ids, the most recently written first. Uses the files' times, so no
+  // deck is read.
+  async recentIds() {
+    const times = await Promise.all((await this.ids()).map(async id => ({ id, time: (await stat(this.path(id)).catch(() => null))?.mtimeMs ?? 0 })));
+    return times.sort((a, b) => b.time - a.time).map(item => item.id);
   }
 
   async backup(raw: string) {

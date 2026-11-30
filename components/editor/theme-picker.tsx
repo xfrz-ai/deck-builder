@@ -18,6 +18,10 @@ import {
 } from "@/components/ui/tooltip";
 import { applyThemeToSlide } from "@/lib/themes/apply-theme";
 import { DECK_THEMES, getDeckTheme } from "@/lib/themes/deck-themes";
+import {
+  getPresentationStyle,
+  getTemplateStyle,
+} from "@/lib/layouts/template-styles";
 import { selectActiveSlide, useEditorStore } from "@/store/editor-store";
 import {
   PRESENTATION_HEIGHT,
@@ -89,8 +93,12 @@ export function ThemePicker() {
   const applyThemeToAllSlides = useEditorStore(
     (state) => state.applyThemeToAllSlides,
   );
+  // Themes only recolor WKND 3D slides; WKND Journal colors are fixed.
+  const themesApply = useEditorStore(
+    (state) => getTemplateStyle(getPresentationStyle(state.presentation)).themes,
+  );
 
-  if (!activeSlide) {
+  if (!activeSlide || !themesApply) {
     return null;
   }
 

@@ -54,6 +54,21 @@ export function preloadImage(src: string) {
   getImageEntry(src);
 }
 
+// Resolves once `src` has loaded or failed, for code that must wait before
+// drawing, such as rendering a slide to a picture.
+export function whenImageSettled(src: string) {
+  const entry = getImageEntry(src);
+  if (entry.snapshot.status !== "loading") return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const settled = () => {
+      if (entry.snapshot.status === "loading") return;
+      entry.listeners.delete(settled);
+      resolve();
+    };
+    entry.listeners.add(settled);
+  });
+}
+
 function subscribeToImage(src: string, listener: () => void) {
   const entry = getImageEntry(src);
   entry.listeners.add(listener);

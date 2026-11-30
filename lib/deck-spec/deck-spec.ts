@@ -1,3 +1,4 @@
+import type { TemplateStyleId } from "@/lib/layouts/template-styles";
 import type { ThemeId } from "@/lib/themes/deck-themes";
 import type { Presentation } from "@/types/presentation";
 
@@ -10,8 +11,11 @@ export const DECK_SPEC_VERSION = 1;
 export interface DeckSpec {
   version?: typeof DECK_SPEC_VERSION;
   title?: string;
-  // Recolors every slide with a deck theme. Leave it out to keep each
-  // layout's own colors.
+  // The template set; every slide must use a layout from it. Defaults to
+  // WKND 3D.
+  style?: TemplateStyleId;
+  // Recolors every slide with a deck theme (WKND 3D only). Leave it out to
+  // keep each layout's own colors.
   theme?: ThemeId;
   // The small text at the bottom of every slide.
   footer?: { left?: string; note?: string };

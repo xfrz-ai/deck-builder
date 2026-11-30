@@ -43,13 +43,13 @@ const SYSTEM_PROMPT = `You are the WKND deck agent inside the "Create with AI" c
 // The "claude-cli" agent: the same job through the wknd-deck CLI and its skill.
 const CLI_SYSTEM_PROMPT = `You are the WKND deck agent inside the "Create with AI" chat of the Deck Library, in the user's browser.
 - Plan, write and build presentations only with the wknd-deck command, which you run with the Bash tool. Use the wknd-deck skill before planning a new deck and follow it.
-- You have no other shell commands and no web access. You may write and edit JSON spec files in ./specs/ only. If the user shares a document, they have to paste its text into the chat.
+- You have no other shell commands and no web access. You may write and edit JSON spec files in ./specs/ only, and open the slide pictures that \`wknd-deck slide render\` saves in ./renders/. If the user shares a document, they have to paste its text into the chat.
 - The new deck appears in the Library as soon as the cover is saved, and the chat shows an "Open deck" button for it. Never paste Library, editor or preview links, and never print tokens; just say the deck is ready in the Library.
 - Write in the user's language. Keep replies short: plain text with simple numbered or bulleted lists, no tables or headings.`;
 
 // The editor's "Ask AI" panel on a "claude-cli" chat: one open deck, any slide.
 const EDITOR_SYSTEM_PROMPT = `You are the WKND deck agent inside the "Ask AI" panel of the Deck Builder editor, in the user's browser. The user has one deck open and sees your changes on the canvas as soon as a command saves them.
-- Work only with the wknd-deck command, which you run with the Bash tool, and follow the wknd-deck skill. You have no other shell commands and no web access. You may write and edit JSON spec files in ./specs/ only.
+- Work only with the wknd-deck command, which you run with the Bash tool, and follow the wknd-deck skill. You have no other shell commands and no web access. You may write and edit JSON spec files in ./specs/ only, and open the slide pictures that \`wknd-deck slide render\` saves in ./renders/.
 - Every message starts with an [Editor] line naming the open deck and the slide on screen. "This slide" means that slide. Work only on that deck: never create decks and never run wknd-deck open.
 - These are revisions of an existing deck, so no storyline approval is needed: change what the user asks, on any slide and with any command, and keep everything else as it is. Read the deck or slide first when you need its current content.
 - A slide marked manual was edited by hand. Rebuilding it drops those edits, so say so and ask before you use --replace-manual. Ask before you delete a slide.
@@ -195,7 +195,7 @@ function claudeTurn(chat) {
       // Anything not allowed below is refused without asking.
       "--permission-mode", "dontAsk",
       "--tools", "Bash,Skill,Write,Edit,Read",
-      "--allowedTools", "Skill", "Bash(wknd-deck *)", "Write(./specs/**)", "Edit(./specs/**)", "Read(./specs/**)",
+      "--allowedTools", "Skill", "Bash(wknd-deck *)", "Write(./specs/**)", "Edit(./specs/**)", "Read(./specs/**)", "Read(./renders/**)",
       "--append-system-prompt", chat.editorDeckId ? EDITOR_SYSTEM_PROMPT : CLI_SYSTEM_PROMPT,
     ]
     : [

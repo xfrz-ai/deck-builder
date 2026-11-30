@@ -74,32 +74,6 @@ async function postToBridge(path: string, body: unknown, signal?: AbortSignal) {
   return result;
 }
 
-export interface DeckGenerationRequest {
-  source?: { kind: "markdown" | "pptx"; name: string; text: string };
-  mode?: "restyle" | "rewrite";
-  catalog: unknown;
-  today: string;
-  // Set on a fix: the previous spec and the problems the builder found.
-  spec?: unknown;
-  errors?: string[];
-}
-
-export interface DeckGenerationResponse {
-  notes: string[];
-  // A whole spec on the first request; changed slides by index on a fix.
-  spec: unknown | null;
-  slides: Record<string, unknown> | null;
-}
-
-export async function requestDeckGeneration(request: DeckGenerationRequest, signal?: AbortSignal): Promise<DeckGenerationResponse> {
-  const body = await postToBridge("/api/deck", request, signal);
-  return {
-    notes: Array.isArray(body.notes) ? body.notes.filter((note): note is string => typeof note === "string") : [],
-    spec: body.spec ?? null,
-    slides: isRecord(body.slides) ? body.slides : null,
-  };
-}
-
 export async function requestSlideEdit(
   request: SlideChatRequest,
   signal?: AbortSignal,

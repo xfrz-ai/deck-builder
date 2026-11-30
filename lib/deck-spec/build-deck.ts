@@ -1,20 +1,27 @@
 import { buildComponentSlide, buildTableData, COMPONENT_LAYOUTS, type ComponentContext } from "@/lib/deck-spec/component-layouts";
+import type { CustomBaseBuilder } from "@/lib/deck-spec/custom-parts";
+import { buildCustomSlide, CUSTOM_LAYOUT_ID } from "@/lib/deck-spec/custom-slide";
 import type { DeckBuildResult, DeckSpec, DeckSpecIssue, DeckTextMeasure } from "@/lib/deck-spec/deck-spec";
 import {
+  OBJECT_FIELD,
+  SIDE_FIELD,
   STATIC_LAYOUT_CONTENT,
   TABLE_HEADER_FIELDS,
   type StaticField,
   type StaticImageField,
+  type StaticLayoutContent,
   type StaticTextField,
 } from "@/lib/deck-spec/static-layouts";
 import { createUniqueId } from "@/lib/id";
 import { gridWidth } from "@/lib/layouts/layout-grid";
+import { syncJournalFrame } from "@/lib/layouts/journal-frame";
 import { SLIDE_LAYOUTS } from "@/lib/layouts/layout-registry";
+import { DEFAULT_TEMPLATE_STYLE, getLayoutStyle, getTemplateStyle, isTemplateStyleId, TEMPLATE_STYLE_IDS, type TemplateStyleId } from "@/lib/layouts/template-styles";
 import { duplicateSlideWithNewIds } from "@/lib/slides/slide-utils";
 import { updateTableSlide } from "@/lib/table/table-elements";
 import { componentTextFits, estimateComponentText } from "@/lib/text/component-text";
 import { applyThemeToSlide } from "@/lib/themes/apply-theme";
-import { isThemeId, THEME_IDS, type ThemeId } from "@/lib/themes/deck-themes";
+import { get3dObjectSrc, isThemeId, parse3dObjectSrc, THEME_IDS, type ThemeId, type Wknd3dObject } from "@/lib/themes/deck-themes";
 import {
   PRESENTATION_ASPECT_RATIO,
   PRESENTATION_HEIGHT,
@@ -51,7 +58,9 @@ export function estimateTextCapacity(element: TextElement, measure: DeckTextMeas
 
 // Spreads the first `used` of a list's `max` items evenly over the width the
 // full set covers, keeping the gap between items. An item's box is the span
-// of the elements whose id starts with its prefix.
+// of the elements whose id starts with its prefix. Elements at least half as
+// wide as their item, such as a card and the text inside it, grow with the
+// item and keep their insets; smaller ones, such as icons, keep their size.
 function spreadItems(elements: Map<string, SlideElement>, max: number, used: number, itemPrefix: (index: number) => string) {
   const items = Array.from({ length: max }, (_, index) => {
     const members = [...elements.values()].filter((element) => element.id.startsWith(itemPrefix(index)));
@@ -68,15 +77,61 @@ function spreadItems(elements: Map<string, SlideElement>, max: number, used: num
     const item = items[index];
     const left = spanLeft + index * (width + gap);
     for (const element of item.members) {
-      const stretch = Math.abs(element.width - item.width) < 1;
+      const stretch = element.width >= item.width / 2;
       elements.set(element.id, {
         ...element,
         x: Math.round(left + (element.x - item.left)),
-        ...(stretch ? { width: Math.round(width) } : {}),
+        ...(stretch ? { width: Math.round(element.width + width - item.width) } : {}),
       } as SlideElement);
     }
   }
 }
+
+const isChrome = (suffix: string) => suffix.startsWith("header-") || suffix.startsWith("footer-");
+
+// The `side` option: mirrors the slide left to right. Blocks move as one, so
+// a pill, title and text stay aligned with each other; their span is taken
+// from the template, before any field changed a width. Other elements are
+// mirrored on their own, and tilted ones tilt the other way.
+function mirrorSlide(elements: Map<string, SlideElement>, template: Map<string, SlideElement>, layoutId: string, mirror: NonNullable<StaticLayoutContent["mirror"]>) {
+  const suffixOf = (id: string) => id.slice(layoutId.length + 1);
+  const matches = (suffix: string, pattern: string) => (pattern.endsWith("*") ? suffix.startsWith(pattern.slice(0, -1)) : suffix === pattern);
+  const moved = new Set<string>();
+  for (const block of mirror.blocks ?? []) {
+    const members = [...template.values()].filter((element) => block.some((pattern) => matches(suffixOf(element.id), pattern)));
+    if (!members.length) throw new Error(`Layout ${layoutId} has no elements for mirror block ${block.join(", ")}.`);
+    const left = Math.min(...members.map((element) => element.x));
+    const right = Math.max(...members.map((element) => element.x + element.width));
+    const shift = PRESENTATION_WIDTH - right - left;
+    for (const member of members) {
+      moved.add(member.id);
+      const element = elements.get(member.id);
+      if (element) elements.set(member.id, { ...element, x: element.x + shift } as SlideElement);
+    }
+  }
+  for (const [id, element] of elements) {
+    const suffix = suffixOf(id);
+    if (moved.has(id) || isChrome(suffix)) continue;
+    const flushRight = mirror.flushRight?.includes(suffix) && element.type === "text";
+    elements.set(id, {
+      ...element,
+      x: PRESENTATION_WIDTH - element.x - element.width,
+      rotation: element.rotation ? -element.rotation : 0,
+      ...(flushRight ? { align: "right" } : {}),
+    } as SlideElement);
+  }
+}
+
+// The `object` option: another 3D object in the same place and color, or none.
+function swapObject(elements: Map<string, SlideElement>, removed: Set<string>, id: string, choice: string) {
+  const element = elements.get(id);
+  const parsed = element?.type === "image" ? parse3dObjectSrc(element.src) : null;
+  if (!element || element.type !== "image" || !parsed) throw new Error(`${id} is not a 3D object.`);
+  if (choice === "none") removed.add(id);
+  else if (choice !== parsed.object) elements.set(id, { ...element, src: get3dObjectSrc(choice as Wknd3dObject, parsed.color) });
+}
+
+type StaticLooks = Pick<StaticLayoutContent, "arrange" | "mirror" | "objectElement">;
 
 // Fills a fixed layout's template elements, which still carry their template
 // ids ("<layoutId>-<element>"), from `content`.
@@ -87,9 +142,12 @@ function applyStaticFields(
   content: Record<string, unknown>,
   path: string,
   context: BuildContext,
+  looks: StaticLooks = {},
 ): Slide {
   const elements = new Map(slide.elements.map((element) => [element.id, element]));
+  const template = new Map(elements);
   const removed = new Set<string>();
+  const choices: Record<string, string | number> = {};
   const placeholderImages: string[] = [];
   const fullId = (suffix: string) => `${layoutId}-${suffix}`;
 
@@ -175,7 +233,12 @@ function applyStaticFields(
     const fieldPath = `${path}.${key}`;
     if (field.type === "text") applyText(field, field.element, value, fieldPath);
     else if (field.type === "image") applyImage(field, field.element, value, fieldPath);
-    else {
+    else if (field.type === "choice") {
+      choices[key] = field.default;
+      if (value === undefined || value === null) continue;
+      if (field.values.includes(value as string | number)) choices[key] = value as string | number;
+      else context.errors.push({ path: fieldPath, message: `Use one of: ${field.values.join(", ")}.` });
+    } else {
       // A list that may be empty may also be left out.
       const list = value === undefined && field.min === 0 ? [] : value;
       if (!Array.isArray(list) || list.length < field.min || list.length > field.max || (field.counts && !field.counts.includes(list.length))) {
@@ -210,6 +273,21 @@ function applyStaticFields(
     }
   }
 
+  looks.arrange?.({
+    elements,
+    id: fullId,
+    has: (suffix) => elements.has(fullId(suffix)) && !removed.has(fullId(suffix)),
+    choices,
+    content,
+    measure: context.measure,
+    error: (field, message) => context.errors.push({ path: `${path}.${field}`, message }),
+  });
+  const choice = (key: string) => (fields[key]?.type === "choice" ? choices[key] : undefined);
+  if (looks.objectElement && choice(OBJECT_FIELD) !== undefined) swapObject(elements, removed, fullId(looks.objectElement), String(choice(OBJECT_FIELD)));
+  if (looks.mirror && choice(SIDE_FIELD) !== undefined && choice(SIDE_FIELD) !== (fields[SIDE_FIELD] as { default: unknown }).default) {
+    mirrorSlide(elements, template, layoutId, looks.mirror);
+  }
+
   if (placeholderImages.length) {
     context.warnings.push({ path, message: `Placeholder photos are used for: ${placeholderImages.map((item) => item.slice(path.length + 1)).join(", ")}.` });
   }
@@ -229,11 +307,25 @@ function applyFooter(slide: Slide, footer: DeckSpec["footer"]): Slide {
   };
 }
 
-export function getKnownLayoutIds() {
-  return [
+// Every layout a deck spec can use, or only those of one template set.
+// Custom slides are WKND 3D only.
+export function getKnownLayoutIds(style?: TemplateStyleId) {
+  const ids = [
     ...STATIC_LAYOUT_CONTENT.map((layout) => layout.layoutId),
     ...COMPONENT_LAYOUTS.map((layout) => layout.layoutId),
   ];
+  if (!style) return [...ids, CUSTOM_LAYOUT_ID];
+  return [...ids.filter((id) => {
+    const template = SLIDE_LAYOUTS.find((layout) => layout.id === id);
+    return template && getLayoutStyle(template) === style;
+  }), ...(style === DEFAULT_TEMPLATE_STYLE ? [CUSTOM_LAYOUT_ID] : [])];
+}
+
+function unknownLayoutMessage(layoutId: string, style: TemplateStyleId) {
+  const known = getKnownLayoutIds(style);
+  return known.length
+    ? `Unknown layout "${layoutId}". Use one of: ${known.join(", ")}.`
+    : `Unknown layout "${layoutId}". ${getTemplateStyle(style).name} has no templates yet.`;
 }
 
 const COMPONENT_FIELDS: Record<string, readonly string[]> = {
@@ -253,18 +345,18 @@ function warnUnknownFields(content: Record<string, unknown>, known: readonly str
 // Template element ids are replaced by random ones when a slide is
 // instantiated, so the footer is filled while they still end in
 // "-footer-left" / "-footer-note".
-function buildSlide(layoutId: string, content: Record<string, unknown>, path: string, footer: DeckSpec["footer"], context: BuildContext): Slide | null {
+function buildSlide(layoutId: string, content: Record<string, unknown>, path: string, footer: DeckSpec["footer"], style: TemplateStyleId, context: BuildContext): Slide | null {
   const template = SLIDE_LAYOUTS.find((layout) => layout.id === layoutId);
   const fixed = STATIC_LAYOUT_CONTENT.find((layout) => layout.layoutId === layoutId);
   const component = COMPONENT_LAYOUTS.find((layout) => layout.layoutId === layoutId);
   if (!template || (!fixed && !component)) {
-    context.errors.push({ path: `${path}.layout`, message: `Unknown layout "${layoutId}". Use one of: ${getKnownLayoutIds().join(", ")}.` });
+    context.errors.push({ path: `${path}.layout`, message: unknownLayoutMessage(layoutId, style) });
     return null;
   }
 
   if (fixed) {
     warnUnknownFields(content, Object.keys(fixed.fields), `${path}.content`, context);
-    const filled = applyStaticFields(structuredClone(template.slide), layoutId, fixed.fields, content, `${path}.content`, context);
+    const filled = applyStaticFields(structuredClone(template.slide), layoutId, fixed.fields, content, `${path}.content`, context, fixed);
     return duplicateSlideWithNewIds(applyFooter(filled, footer));
   }
 
@@ -282,6 +374,27 @@ function buildSlide(layoutId: string, content: Record<string, unknown>, path: st
   return duplicateSlideWithNewIds(applyFooter(updateTableSlide(filled, table), footer));
 }
 
+// The Journal guide allows a template at most three times in a row, except a
+// focus run, which is one slide per point by design.
+const JOURNAL_MAX_RUN = 3;
+const JOURNAL_RUN_EXEMPT = new Set(["wknd-journal-focus"]);
+
+function warnLongJournalRuns(slides: unknown[], warnings: DeckSpecIssue[]) {
+  const layouts = slides.map((slide) => (isRecord(slide) && typeof slide.layout === "string" ? slide.layout : ""));
+  let start = 0;
+  for (let index = 1; index <= layouts.length; index++) {
+    if (index < layouts.length && layouts[index] === layouts[start]) continue;
+    const run = index - start;
+    if (run > JOURNAL_MAX_RUN && layouts[start] && !JOURNAL_RUN_EXEMPT.has(layouts[start])) {
+      warnings.push({
+        path: `slides[${start + JOURNAL_MAX_RUN}].layout`,
+        message: `${run} ${layouts[start]} slides in a row; a Journal deck uses a template at most ${JOURNAL_MAX_RUN} times in a row. Split them over two journals (an opener between) or use another template for some.`,
+      });
+    }
+    start = index;
+  }
+}
+
 // Builds a WKND presentation from a deck spec. Pass the editor's canvas text
 // measure in the browser for exact fit checks; elsewhere a close estimate is
 // used.
@@ -292,6 +405,10 @@ export function buildDeckFromSpec(input: unknown, measure: DeckTextMeasure = est
   const slides: Slide[] = [];
   const spec = isRecord(input) ? input : {};
   const title = typeof spec.title === "string" && spec.title.trim() ? spec.title.trim() : "Untitled Presentation";
+  let style: TemplateStyleId = DEFAULT_TEMPLATE_STYLE;
+  if (isTemplateStyleId(spec.style)) style = spec.style;
+  else if (spec.style !== undefined) errors.push({ path: "style", message: `Unknown style. Use one of: ${TEMPLATE_STYLE_IDS.join(", ")}.` });
+  const deckStyle = getTemplateStyle(style);
   const presentation = (): Presentation => ({
     schemaVersion: 1 as const,
     id: createUniqueId("component").replace(/^component-/, "presentation-"),
@@ -299,6 +416,7 @@ export function buildDeckFromSpec(input: unknown, measure: DeckTextMeasure = est
     aspectRatio: PRESENTATION_ASPECT_RATIO,
     width: PRESENTATION_WIDTH,
     height: PRESENTATION_HEIGHT,
+    style,
     slides,
   });
 
@@ -311,17 +429,27 @@ export function buildDeckFromSpec(input: unknown, measure: DeckTextMeasure = est
   }
   const readTheme = (value: unknown, path: string): ThemeId | undefined => {
     if (value === undefined || value === null) return undefined;
+    if (!deckStyle.themes) {
+      errors.push({ path, message: `Themes only apply to WKND 3D decks, and this deck is ${deckStyle.name}. Leave theme out.` });
+      return undefined;
+    }
     if (isThemeId(value)) return value;
     errors.push({ path, message: `Unknown theme. Use one of: ${THEME_IDS.join(", ")}.` });
     return undefined;
   };
   const deckTheme = readTheme(spec.theme, "theme");
-  const footer = isRecord(spec.footer)
+  let footer = isRecord(spec.footer)
     ? {
       left: typeof spec.footer.left === "string" ? spec.footer.left : undefined,
       note: typeof spec.footer.note === "string" ? spec.footer.note : undefined,
     }
     : undefined;
+  // Journal slides show footer.left as the running title at the top left, and
+  // the deck title when it is left out. They have no footer note.
+  if (style === "wknd-journal") {
+    if (footer?.note !== undefined) warnings.push({ path: "footer.note", message: "WKND Journal slides have no footer note, so it is not shown." });
+    footer = { left: footer?.left ?? title, note: undefined };
+  }
 
   if (!Array.isArray(spec.slides) || spec.slides.length === 0) {
     errors.push({ path: "slides", message: "Add at least one slide." });
@@ -342,11 +470,50 @@ export function buildDeckFromSpec(input: unknown, measure: DeckTextMeasure = est
       errors.push({ path: `${path}.content`, message: "Use an object for content." });
       return;
     }
-    const slide = buildSlide(raw.layout, raw.content ?? {}, path, footer, context);
+    if (raw.layout === CUSTOM_LAYOUT_ID) {
+      if (style !== DEFAULT_TEMPLATE_STYLE) {
+        errors.push({ path: `${path}.layout`, message: `Custom slides are for ${getTemplateStyle(DEFAULT_TEMPLATE_STYLE).name} decks; this deck uses ${deckStyle.name} templates only.` });
+        return;
+      }
+      // Without a theme, a custom slide on a template keeps the template's
+      // colors, and one without a template is cream.
+      const theme = readTheme(raw.theme, `${path}.theme`) ?? deckTheme;
+      const buildBase: CustomBaseBuilder = (layoutId, content, basePath) => {
+        const fixed = STATIC_LAYOUT_CONTENT.find((layout) => layout.layoutId === layoutId);
+        const template = SLIDE_LAYOUTS.find((layout) => layout.id === layoutId);
+        if (!fixed || !template || getLayoutStyle(template) !== DEFAULT_TEMPLATE_STYLE) {
+          const usable = STATIC_LAYOUT_CONTENT.map((layout) => layout.layoutId).filter((id) => {
+            const item = SLIDE_LAYOUTS.find((layout) => layout.id === id);
+            return item && getLayoutStyle(item) === DEFAULT_TEMPLATE_STYLE;
+          });
+          errors.push({ path: `${basePath}.layout`, message: `A custom slide builds on a fixed WKND 3D template: ${usable.join(", ")}. Agenda, team, timeline and table templates can't be a base.` });
+          return null;
+        }
+        warnUnknownFields(content, Object.keys(fixed.fields), `${basePath}.content`, context);
+        const built = applyStaticFields(structuredClone(template.slide), layoutId, fixed.fields, content, `${basePath}.content`, context, fixed);
+        return { slide: theme ? applyThemeToSlide(built, theme) : built, layout: fixed };
+      };
+      const slide = buildCustomSlide(raw.content ?? {}, `${path}.content`, theme, context, buildBase);
+      if (slide) slides.push(duplicateSlideWithNewIds(applyFooter(slide, footer)));
+      return;
+    }
+    const template = SLIDE_LAYOUTS.find((layout) => layout.id === raw.layout);
+    const layoutStyle = template && getLayoutStyle(template);
+    if (layoutStyle && layoutStyle !== style) {
+      const other = getTemplateStyle(layoutStyle);
+      const hint = spec.style === undefined ? ` Set "style": "${other.id}" to build a ${other.name} deck.` : "";
+      errors.push({ path: `${path}.layout`, message: `"${raw.layout}" is a ${other.name} template; this deck uses ${deckStyle.name} templates only.${hint}` });
+      return;
+    }
+    const slide = buildSlide(raw.layout, raw.content ?? {}, path, footer, style, context);
     if (!slide) return;
     const theme = readTheme(raw.theme, `${path}.theme`) ?? deckTheme;
     slides.push(theme ? applyThemeToSlide(slide, theme) : slide);
   });
+  if (style === "wknd-journal") {
+    slides.splice(0, slides.length, ...syncJournalFrame(slides));
+    warnLongJournalRuns(spec.slides, warnings);
+  }
 
   return { presentation: presentation(), errors, warnings };
 }

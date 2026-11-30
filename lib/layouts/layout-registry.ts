@@ -36,12 +36,29 @@ import { WKND_MOCKUP_PHONE_SHIPPED_LAYOUT } from "@/lib/layouts/wknd-mockup-phon
 import { WKND_MOCKUP_PHONE_QA_LAYOUT } from "@/lib/layouts/wknd-mockup-phone-qa-layout";
 import { WKND_MOCKUP_PHONE_LAYOUT } from "@/lib/layouts/wknd-mockup-phone-layout";
 import { WKND_THANK_YOU_LAYOUT } from "@/lib/layouts/wknd-thank-you-layout";
+import { WKND_JOURNAL_COVER_LAYOUT } from "@/lib/layouts/wknd-journal-cover-layout";
+import { WKND_JOURNAL_OPENER_LAYOUT } from "@/lib/layouts/wknd-journal-opener-layout";
+import { WKND_JOURNAL_CONTENT_LAYOUT } from "@/lib/layouts/wknd-journal-content-layout";
+import { WKND_JOURNAL_CONVERGE_LAYOUT } from "@/lib/layouts/wknd-journal-converge-layout";
+import { WKND_JOURNAL_FOCUS_LAYOUT } from "@/lib/layouts/wknd-journal-focus-layout";
+import { WKND_JOURNAL_RECOMMENDATION_LAYOUT } from "@/lib/layouts/wknd-journal-recommendation-layout";
+import { WKND_JOURNAL_NEXT_STEPS_LAYOUT } from "@/lib/layouts/wknd-journal-next-steps-layout";
+import { WKND_JOURNAL_TILES_INTRO_LAYOUT } from "@/lib/layouts/wknd-journal-tiles-intro-layout";
+import { WKND_JOURNAL_STACKED_ROWS_LAYOUT } from "@/lib/layouts/wknd-journal-stacked-rows-layout";
+import { WKND_JOURNAL_STATS_SHOT_LAYOUT } from "@/lib/layouts/wknd-journal-stats-shot-layout";
+import { WKND_JOURNAL_GLANCE_LAYOUT } from "@/lib/layouts/wknd-journal-glance-layout";
+import { WKND_JOURNAL_TWO_CARDS_LAYOUT } from "@/lib/layouts/wknd-journal-two-cards-layout";
+import { WKND_JOURNAL_TWO_STACKS_LAYOUT } from "@/lib/layouts/wknd-journal-two-stacks-layout";
+import { WKND_JOURNAL_TWO_CHECKLISTS_LAYOUT } from "@/lib/layouts/wknd-journal-two-checklists-layout";
 import { WKND_QUESTIONS_LAYOUT } from "@/lib/layouts/wknd-questions-layout";
 import { WKND_TEAM_ORG_LAYOUT } from "@/lib/layouts/wknd-team-org-layout";
 import { WKND_TEAM_SQUADS_LAYOUT } from "@/lib/layouts/wknd-team-squads-layout";
 import { WKND_SOW_MODULES_LAYOUT } from "@/lib/layouts/wknd-sow-modules-layout";
 import { WKND_SOW_OVERVIEW_LAYOUT } from "@/lib/layouts/wknd-sow-overview-layout";
 import { WKND_STATS_LAYOUT } from "@/lib/layouts/wknd-stats-layout";
+import { WKND_TESTIMONIAL_LAYOUT } from "@/lib/layouts/wknd-testimonial-layout";
+import { WKND_BEFORE_AFTER_LAYOUT } from "@/lib/layouts/wknd-before-after-layout";
+import { WKND_INVESTMENT_LAYOUT } from "@/lib/layouts/wknd-investment-layout";
 import { WKND_TABLE_BUG_TRIAGE_LAYOUT } from "@/lib/layouts/wknd-table-bug-triage-layout";
 import { WKND_TABLE_PACKAGES_LAYOUT } from "@/lib/layouts/wknd-table-packages-layout";
 import { WKND_TABLE_SCOPE_LAYOUT } from "@/lib/layouts/wknd-table-scope-layout";
@@ -70,6 +87,7 @@ export const SLIDE_LAYOUTS: readonly SlideLayoutDefinition[] = [
   WKND_SOW_MODULES_LAYOUT,
   WKND_SOW_OVERVIEW_LAYOUT,
   WKND_TABLE_PACKAGES_LAYOUT,
+  WKND_INVESTMENT_LAYOUT,
   WKND_TABLE_SCOPE_LAYOUT,
   WKND_TABLE_BUG_TRIAGE_LAYOUT,
   WKND_ICON_FEATURES_LAYOUT,
@@ -89,6 +107,8 @@ export const SLIDE_LAYOUTS: readonly SlideLayoutDefinition[] = [
   WKND_FULL_TEXT_PARAGRAPHS_LAYOUT,
   WKND_FULL_TEXT_STATEMENT_LAYOUT,
   WKND_STATS_LAYOUT,
+  WKND_TESTIMONIAL_LAYOUT,
+  WKND_BEFORE_AFTER_LAYOUT,
   WKND_MOCKUP_LAPTOP_LAYOUT,
   WKND_MOCKUP_LAPTOP_CALLOUTS_LAYOUT,
   WKND_MOCKUP_LAPTOP_WEBSITE_LAYOUT,
@@ -98,6 +118,21 @@ export const SLIDE_LAYOUTS: readonly SlideLayoutDefinition[] = [
   WKND_MOCKUP_PHONE_SHIPPED_LAYOUT,
   WKND_THANK_YOU_LAYOUT,
   WKND_QUESTIONS_LAYOUT,
+  // WKND Journal
+  WKND_JOURNAL_COVER_LAYOUT,
+  WKND_JOURNAL_TILES_INTRO_LAYOUT,
+  WKND_JOURNAL_OPENER_LAYOUT,
+  WKND_JOURNAL_CONTENT_LAYOUT,
+  WKND_JOURNAL_STACKED_ROWS_LAYOUT,
+  WKND_JOURNAL_STATS_SHOT_LAYOUT,
+  WKND_JOURNAL_CONVERGE_LAYOUT,
+  WKND_JOURNAL_FOCUS_LAYOUT,
+  WKND_JOURNAL_RECOMMENDATION_LAYOUT,
+  WKND_JOURNAL_GLANCE_LAYOUT,
+  WKND_JOURNAL_TWO_CARDS_LAYOUT,
+  WKND_JOURNAL_TWO_STACKS_LAYOUT,
+  WKND_JOURNAL_TWO_CHECKLISTS_LAYOUT,
+  WKND_JOURNAL_NEXT_STEPS_LAYOUT,
 ];
 
 export type SlideLayoutId = SlideLayoutDefinition["id"];

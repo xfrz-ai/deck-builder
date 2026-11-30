@@ -1,6 +1,7 @@
 import type PptxGenJS from "pptxgenjs";
 
 import { calculateCoverCrop } from "@/lib/image/image-fit";
+import { fontLineHeight } from "@/lib/text/font-metrics";
 import type {
   BaseElement,
   ImageElement,
@@ -14,17 +15,6 @@ const LOGICAL_PIXELS_PER_POINT = 2;
 const MAX_RASTER_DIMENSION = 4096;
 // SVGs are rasterized at this multiple of their slide size.
 const SVG_RASTER_SCALE = 4;
-// Each font's natural line height (ascender + descender + line gap, as a
-// multiple of the font size), read from the font files. PowerPoint and Google
-// Slides measure percentage line spacing against this value.
-const FONT_LINE_HEIGHTS: Record<string, number> = {
-  Arial: 1.15,
-  Georgia: 1.136,
-  Inter: 1.21,
-  "Plus Jakarta Sans": 1.26,
-  "Times New Roman": 1.15,
-};
-const DEFAULT_FONT_LINE_HEIGHT = 1.2;
 
 interface PowerPointBox {
   h: number;
@@ -279,18 +269,19 @@ function addShapeElement(
   slide: PptxGenJS.Slide,
   element: ShapeElement,
 ) {
+  const minDimension = Math.max(1, Math.min(element.width, element.height));
+  // pptxgenjs takes the corner radius in inches.
+  const cornerRadius = Math.min(
+    minDimension / 2,
+    Math.max(0, element.cornerRadius ?? 0),
+  );
   const shapeType =
     element.shapeType === "circle"
       ? pptx.ShapeType.ellipse
-      : element.shapeType === "roundedRectangle"
+      : element.shapeType === "roundedRectangle" && cornerRadius > 0
         ? pptx.ShapeType.roundRect
         : pptx.ShapeType.rect;
   const strokeWidth = Math.max(0, logicalPixelsToPoints(element.strokeWidth));
-  const minDimension = Math.max(1, Math.min(element.width, element.height));
-  const cornerRatio = Math.min(
-    1,
-    Math.max(0, ((element.cornerRadius ?? 0) * 2) / minDimension),
-  );
 
   slide.addShape(shapeType, {
     ...getPowerPointBox(element),
@@ -312,15 +303,16 @@ function addShapeElement(
         : { type: "none" },
     objectName: element.id,
     rectRadius:
-      element.shapeType === "roundedRectangle" ? cornerRatio : undefined,
+      shapeType === pptx.ShapeType.roundRect
+        ? logicalPixelsToInches(cornerRadius)
+        : undefined,
     rotate: element.rotation,
   });
 }
 
 function addTextElement(slide: PptxGenJS.Slide, element: TextElement) {
   const color = toHexColor(element.color);
-  const fontLineHeight =
-    FONT_LINE_HEIGHTS[element.fontFamily] ?? DEFAULT_FONT_LINE_HEIGHT;
+  const naturalLineHeight = fontLineHeight(element.fontFamily);
 
   slide.addText(element.text, {
     ...getPowerPointBox(element),
@@ -336,7 +328,7 @@ function addTextElement(slide: PptxGenJS.Slide, element: TextElement) {
     // spacing multiplies the font's natural line height, so convert between
     // the two. Exact point spacing would also match in PowerPoint, but Google
     // Slides ignores it on import.
-    lineSpacingMultiple: element.lineHeight / fontLineHeight,
+    lineSpacingMultiple: element.lineHeight / naturalLineHeight,
     margin: logicalPixelsToPoints(element.padding ?? 0),
     objectName: element.id,
     rotate: element.rotation,

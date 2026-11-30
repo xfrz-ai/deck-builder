@@ -13,6 +13,7 @@ import { isTimelineData } from "@/lib/timeline/timeline-model";
 import { isTableCellRef, isTableData } from "@/lib/table/table-model";
 import { isTextBlockData } from "@/lib/text/text-block";
 import { isThemeId } from "@/lib/themes/deck-themes";
+import { isTemplateStyleId } from "@/lib/layouts/template-styles";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -77,7 +78,18 @@ function hasValidBaseElement(value: Record<string, unknown>) {
     (value.tableCell === undefined || (typeof value.tableId === "string" && isTableCellRef(value.tableCell))) &&
     ((value.textBlockId === undefined && value.textBlockPart === undefined) ||
       (value.type === "text" && typeof value.textBlockId === "string" && value.textBlockId.length > 0 && (value.textBlockPart === "title" || value.textBlockPart === "body"))) &&
-    (value.component === undefined || isComponentPart(value.component))
+    (value.component === undefined || isComponentPart(value.component)) &&
+    (value.journalSlot === undefined ||
+      (value.type === "text" &&
+        (value.journalSlot === "running-title" ||
+          value.journalSlot === "page-number" ||
+          value.journalSlot === "section" ||
+          value.journalSlot === "chapter-number" ||
+          value.journalSlot === "chapter-title" ||
+          value.journalSlot === "accent-text" ||
+          value.journalSlot === "answer-line")) ||
+      (value.type === "shape" && (value.journalSlot === "accent-mark" || value.journalSlot === "focus-marker")) ||
+      (value.type === "image" && value.journalSlot === "focus-card"))
   );
 }
 
@@ -178,6 +190,7 @@ export function isPresentation(value: unknown): value is Presentation {
     value.aspectRatio === PRESENTATION_ASPECT_RATIO &&
     value.width === PRESENTATION_WIDTH &&
     value.height === PRESENTATION_HEIGHT &&
+    (value.style === undefined || isTemplateStyleId(value.style)) &&
     value.slides.length > 0 &&
     value.slides.every((slide) => {
       if (!isSlide(slide) || slideIds.has(slide.id)) {

@@ -9,6 +9,8 @@ export interface SlideLayoutDefinition {
     | "icon"
     | "image"
     | "iphone"
+    // Every WKND Journal template; see template-styles.ts.
+    | "journal"
     | "macbook"
     | "sow"
     | "stats"

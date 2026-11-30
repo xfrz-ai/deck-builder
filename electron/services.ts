@@ -14,12 +14,13 @@ import type { LocalConnection } from "@/lib/deck-service/connection";
 import { DeckService } from "@/lib/deck-service/deck-service";
 import { atomicWrite, FileRepository } from "@/lib/deck-service/file-repository";
 import { createDeckHttpServer } from "@/lib/deck-service/http-server";
+import type { SlideRenderer } from "@/lib/deck-service/render-contract";
 
 export interface RunningService {
   stop(): Promise<void>;
 }
 
-export async function startDeckService(options: { dataDir: string; port: number; appUrl: string }) {
+export async function startDeckService(options: { dataDir: string; port: number; appUrl: string; renderer?: SlideRenderer }) {
   const repository = new FileRepository(options.dataDir);
   await repository.initialize();
   // The app runs as a single instance, so a lock left behind by a crash is stale.
@@ -37,7 +38,7 @@ export async function startDeckService(options: { dataDir: string; port: number;
     }
 
     const connection: LocalConnection = { url: `http://127.0.0.1:${options.port}`, appUrl: options.appUrl, token };
-    const server = createDeckHttpServer(new DeckService(repository), connection);
+    const server = createDeckHttpServer(new DeckService(repository), connection, { renderer: options.renderer });
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port, "127.0.0.1", resolve);
@@ -50,6 +51,7 @@ export async function startDeckService(options: { dataDir: string; port: number;
       async stop() {
         server.closeEventStreams();
         server.closeIdleConnections();
+        await options.renderer?.close?.();
         await new Promise<void>((resolve) => server.close(() => resolve()));
         await release();
       },

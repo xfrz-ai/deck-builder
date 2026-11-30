@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TEMPLATE_STYLE_IDS } from "@/lib/layouts/template-styles";
 import { THEME_IDS } from "@/lib/themes/deck-themes";
 import { agentWorkSchema } from "./work-types";
 
@@ -14,6 +15,7 @@ export const slideSpecSchema = z.object({
 export const deckSpecSchema = z.object({
   version: z.literal(1).optional(),
   title: z.string().optional(),
+  style: z.enum(TEMPLATE_STYLE_IDS).optional(),
   theme: z.enum(THEME_IDS).optional(),
   footer: z.object({ left: z.string().optional(), note: z.string().optional() }).strict().optional(),
   slides: z.array(slideSpecSchema).min(1).max(60),

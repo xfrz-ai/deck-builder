@@ -34,6 +34,8 @@ export interface DeckSummary {
   ownerToken?: string;
 }
 export interface DeckDetail extends Omit<DeckSummary, "slides"> {
+  // The template set; older services don't send it, which means wknd-3d.
+  style?: string;
   defaults: { theme?: string; footer?: { left?: string; note?: string } };
   slides: SlideDetail[];
 }
@@ -57,18 +59,23 @@ export class DeckApi {
     return this.connection;
   }
 
-  async call<T = Record<string, unknown>>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+  async call<T = Record<string, unknown>>(tool: string, args: Record<string, unknown> = {}, options: { timeoutMs?: number } = {}): Promise<T> {
     const connection = await this.connect();
     let response: Response;
+    const timeoutMs = options.timeoutMs ?? 60_000;
     try {
       response = await fetch(`${connection.url}/tools/${tool}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${connection.token}` },
         body: JSON.stringify(args),
         redirect: "error",
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
+    } catch (error) {
+      // A running service that is slow to answer is not a stopped one.
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new CliError("SERVICE_TIMEOUT", `The deck service did not answer within ${Math.round(timeoutMs / 1000)} seconds. Try again; if it keeps happening, restart the WKND Deck app.`, [], 3);
+      }
       throw new CliError("SERVICE_UNAVAILABLE", SERVICE_DOWN, [], 3);
     }
     const result = await response.json().catch(() => null) as { ok?: boolean; error?: { code?: string; message?: string; issues?: Issue[] } } | null;

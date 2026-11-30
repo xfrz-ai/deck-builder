@@ -7,11 +7,18 @@ import { createPortal } from "react-dom";
 import { ClientSlideRenderer } from "@/components/editor/client-slide-renderer";
 import { Button } from "@/components/ui/button";
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import { getJournalPreviewBlankSlide } from "@/lib/layouts/journal-frame";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   SLIDE_LAYOUTS,
   type SlideLayoutId,
 } from "@/lib/layouts/layout-registry";
+import {
+  getLayoutStyle,
+  getPresentationStyle,
+  getTemplateStyle,
+} from "@/lib/layouts/template-styles";
+import { useEditorStore } from "@/store/editor-store";
 import {
   PRESENTATION_HEIGHT,
   PRESENTATION_WIDTH,
@@ -40,6 +47,7 @@ const LAYOUT_FILTERS = [
   { id: "macbook", label: "Mockup MacBook" },
   { id: "iphone", label: "Mockup iPhone" },
   { id: "thankyou", label: "Thank You" },
+  { id: "journal", label: "Journal" },
   { id: "all", label: "All" },
 ] as const;
 
@@ -153,11 +161,27 @@ export function SlideLayoutPicker({
 }: SlideLayoutPickerProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<LayoutFilter>("cover");
-  const showBlank = filter === "cover" || filter === "all";
+  // A deck only takes templates from its own set (WKND 3D or WKND Journal).
+  const style = getTemplateStyle(
+    useEditorStore((state) => getPresentationStyle(state.presentation)),
+  );
+  const styleLayouts = SLIDE_LAYOUTS.filter(
+    (layout) => getLayoutStyle(layout) === style.id,
+  );
+  // Category filters only where the set has more than one category.
+  const filters = LAYOUT_FILTERS.filter(
+    (item) =>
+      item.id === "all" ||
+      styleLayouts.some((layout) => layout.category === item.id),
+  );
+  const showFilters = filters.length > 2;
+  const activeFilter = showFilters ? filter : "all";
+  const showBlank = activeFilter === "cover" || activeFilter === "all";
+  const isJournal = style.id === "wknd-journal";
   const visibleLayouts =
-    filter === "all"
-      ? SLIDE_LAYOUTS
-      : SLIDE_LAYOUTS.filter((layout) => layout.category === filter);
+    activeFilter === "all"
+      ? styleLayouts
+      : styleLayouts.filter((layout) => layout.category === activeFilter);
   const layoutCount = visibleLayouts.length + (showBlank ? 1 : 0);
 
   useEffect(() => {
@@ -207,7 +231,7 @@ export function SlideLayoutPicker({
         <header className="flex shrink-0 items-center justify-between border-b border-stroke-01 p-3 pl-5">
           <div className="flex items-center gap-4">
             <div className="text-[15px] font-semibold tracking-[-0.02em] text-primary">
-              Templates
+              {style.name} templates
             </div>
             <p className="text-[13px] text-muted-foreground">
               Choose how your next slide starts
@@ -239,37 +263,39 @@ export function SlideLayoutPicker({
             </span>
           </div>
 
-          <div
-            aria-label="Filter templates"
-            className="mb-5 flex gap-1"
-            role="group"
-          >
-            {LAYOUT_FILTERS.map((item) => (
-              <Button
-                aria-pressed={filter === item.id}
-                key={item.id}
-                onClick={() => setFilter(item.id)}
-                size="sm"
-                variant="ghost"
-              >
-                {item.label}
-              </Button>
-            ))}
-          </div>
+          {showFilters ? (
+            <div
+              aria-label="Filter templates"
+              className="mb-5 flex gap-1"
+              role="group"
+            >
+              {filters.map((item) => (
+                <Button
+                  aria-pressed={activeFilter === item.id}
+                  key={item.id}
+                  onClick={() => setFilter(item.id)}
+                  size="sm"
+                  variant="ghost"
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-4 gap-2.5">
             {showBlank ? (
               <LayoutPreview
-                description="WKND header & footer"
+                description={isJournal ? "Journal frame" : "WKND header & footer"}
                 icon="blank"
                 name="Blank slide"
                 onSelect={onSelectBlank}
-                slide={BLANK_PREVIEW_SLIDE}
+                slide={isJournal ? getJournalPreviewBlankSlide() : BLANK_PREVIEW_SLIDE}
               />
             ) : null}
             {visibleLayouts.map((layout) => (
               <LayoutPreview
-                description={`${getCategoryLabel(layout.category)} · Plus Jakarta Sans`}
+                description={`${getCategoryLabel(layout.category)} · ${style.fontFamily}`}
                 icon="layout"
                 key={layout.id}
                 name={layout.name}

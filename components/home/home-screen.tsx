@@ -6,7 +6,7 @@ import {
   ChevronDown,
   HardDrive,
   House,
-  LoaderCircle,
+  LayoutTemplate,
   PanelTop,
   Plus,
   Presentation as PresentationIcon,
@@ -51,6 +51,9 @@ import {
   listDecks,
   type DeckSummary,
 } from "@/lib/presentation/library";
+import { TemplateSetCard, TemplateSetDialog } from "@/components/home/template-sets";
+import { TEMPLATE_STYLES, type TemplateStyle, type TemplateStyleId } from "@/lib/layouts/template-styles";
+import { createDefaultPresentation, type PresentationStart } from "@/lib/presentation/default-presentation";
 import { cn } from "@/lib/utils";
 import type { Presentation } from "@/types/presentation";
 import { useServiceLibrary } from "@/hooks/use-service-library";
@@ -94,7 +97,9 @@ const serverMinute = () => 0;
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 const subscribeNever = () => () => undefined;
 
-export function HomeScreen() {
+// Home lists the presentations; Templates (view "templates") lists the
+// template sets a new presentation starts from.
+export function HomeScreen({ view = "home" }: { view?: "home" | "templates" }) {
   const router = useRouter();
   const [browserDecks, setBrowserDecks] = useState<DeckSummary[] | null>(null);
   const service = useServiceLibrary();
@@ -103,6 +108,7 @@ export function HomeScreen() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("edited");
   const [isCreating, setIsCreating] = useState(false);
+  const [templateSet, setTemplateSet] = useState<TemplateStyle | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const closeAi = useCallback(() => setIsAiOpen(false), []);
@@ -162,11 +168,11 @@ export function HomeScreen() {
     [router],
   );
 
-  const handleCreate = async () => {
+  const handleCreate = async (style: TemplateStyleId, start: PresentationStart) => {
     if (isCreating) return;
     setIsCreating(true);
     try {
-      router.push(presentationHref(await createDeck()));
+      router.push(presentationHref(await createDeck(createDefaultPresentation(style, start))));
     } catch {
       notifyEditor("A new presentation could not be created in this browser.");
       setIsCreating(false);
@@ -217,18 +223,17 @@ export function HomeScreen() {
           Create with AI
         </Button>
       ) : null}
-      <Button aria-label="Import a deck" onClick={() => setIsImportOpen(true)}>
+      <Button aria-label="Import a PowerPoint file or deck spec" onClick={() => setIsImportOpen(true)}>
         <Upload aria-hidden="true" className="size-4" strokeWidth={1.9} />
         Import
       </Button>
-      <Button aria-busy={isCreating} disabled={isCreating} onClick={handleCreate}>
-        {isCreating ? (
-          <LoaderCircle aria-hidden="true" className="size-4 animate-spin" strokeWidth={1.9} />
-        ) : (
+      {/* A deck uses one template set, chosen on the Templates page. */}
+      {view === "home" ? (
+        <Button onClick={() => router.push("/templates")}>
           <Plus aria-hidden="true" className="size-4" strokeWidth={1.9} />
-        )}
-        Create presentation
-      </Button>
+          Create presentation
+        </Button>
+      ) : null}
     </>
   );
 
@@ -246,15 +251,24 @@ export function HomeScreen() {
           <span className="text-[15px] font-semibold tracking-[-0.02em] text-primary">Deck</span>
         </div>
 
-        <nav aria-label="Main" className="p-3">
-          <Link
-            aria-current="page"
-            className="flex h-9 items-center gap-2.5 rounded-xl border border-stroke-02 bg-surface-03 px-2.5 text-[13px] font-medium text-primary"
-            href="/"
-          >
-            <House aria-hidden="true" className="size-4" strokeWidth={1.8} />
-            Home
-          </Link>
+        <nav aria-label="Main" className="flex flex-col gap-0.5 p-3">
+          {([
+            { href: "/", label: "Home", icon: House, active: view === "home" },
+            { href: "/templates", label: "Templates", icon: LayoutTemplate, active: view === "templates" },
+          ] as const).map((item) => (
+            <Link
+              aria-current={item.active ? "page" : undefined}
+              className={cn(
+                "flex h-9 items-center gap-2.5 rounded-xl border px-2.5 text-[13px] font-medium text-primary transition-colors",
+                item.active ? "border-stroke-02 bg-surface-03" : "border-transparent hover:bg-surface-03",
+              )}
+              href={item.href}
+              key={item.href}
+            >
+              <item.icon aria-hidden="true" className="size-4" strokeWidth={1.8} />
+              {item.label}
+            </Link>
+          ))}
         </nav>
 
         <div className="editor-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3">
@@ -292,7 +306,7 @@ export function HomeScreen() {
       {/* Leaves room for the AI panel on wide screens so new decks stay visible. */}
       <div className={cn("lg:pl-[264px]", isAiOpen && "xl:pr-[412px]")}>
         <header className="flex h-[76px] items-center gap-3 px-5 pt-3">
-          <label className="relative w-full max-w-[360px]">
+          {view === "home" ? <label className="relative w-full max-w-[360px]">
             <span className="sr-only">Search presentations</span>
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" strokeWidth={1.8} />
             <input
@@ -312,11 +326,28 @@ export function HomeScreen() {
             <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-stroke-02 bg-surface-03 px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground">
               {shortcutLabel}
             </kbd>
-          </label>
+          </label> : null}
 
           <div className="ml-auto flex items-center gap-2">{actionButtons}</div>
         </header>
 
+        {view === "templates" ? (
+          <main className="px-5 pb-12 pt-6">
+            <div className="mb-5">
+              <h1 className="text-[22px] font-medium tracking-[-0.03em] text-primary">Create a new presentation</h1>
+              <p className="mt-1 text-[13px] text-muted-foreground">
+                Choose a template set to look through its templates. A presentation keeps the set it starts with.
+              </p>
+            </div>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-6">
+              {TEMPLATE_STYLES.map((style) => (
+                <li key={style.id}>
+                  <TemplateSetCard onSelect={() => setTemplateSet(style)} style={style} />
+                </li>
+              ))}
+            </ul>
+          </main>
+        ) : (
         <main className="px-5 pb-12 pt-6">
           <p className="mb-4 text-xs text-muted-foreground" role="status" data-testid="agent-library-status">
             {service.connection ? service.status === "connected" ? "CLI agent connected. New presentations appear here automatically." : "Reconnecting to the local agent..." : "Start npm run deck-agent to connect this Library to your CLI."}
@@ -365,7 +396,7 @@ export function HomeScreen() {
               </div>
               <h2 className="text-lg font-medium tracking-[-0.03em] text-primary">No presentations yet</h2>
               <p className="mt-1.5 max-w-sm text-[13px] leading-5 text-muted-foreground">
-                Start from a blank deck, or import a deck spec or document to build one.
+                Start from a template, or import a PowerPoint file or deck spec.
               </p>
               <div className="mt-6 flex items-center gap-2">{actionButtons}</div>
             </div>
@@ -391,6 +422,7 @@ export function HomeScreen() {
             </ul>
           )}
         </main>
+        )}
       </div>
 
       {AI_BRIDGE_ENABLED ? (
@@ -399,6 +431,15 @@ export function HomeScreen() {
           onOpenDeck={(deckId) => router.push(serviceDeckHref(deckId))}
           open={isAiOpen}
           serviceConnected={Boolean(service.connection)}
+        />
+      ) : null}
+
+      {templateSet ? (
+        <TemplateSetDialog
+          isCreating={isCreating}
+          onClose={() => setTemplateSet(null)}
+          onCreate={(style, start) => void handleCreate(style, start)}
+          style={templateSet}
         />
       ) : null}
 

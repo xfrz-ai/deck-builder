@@ -9,8 +9,9 @@ import { CliError } from "./api";
 export interface GuidePaths { skillDir: string; playbook: string }
 
 // Topics other than the playbook sections are files in the skill's
-// references/ folder.
-export const GUIDE_TOPICS = ["storytelling", "copywriting"] as const;
+// references/ folder: journal.md guides WKND Journal decks, custom-slides.md
+// custom slides on the brand grid.
+export const GUIDE_TOPICS = ["storytelling", "copywriting", "journal", "custom-slides"] as const;
 export type GuideTopic = (typeof GUIDE_TOPICS)[number];
 
 const PLAYBOOK_SECTIONS: Partial<Record<GuideTopic, string>> = {

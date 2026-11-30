@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { buildDeckFromSpec, getKnownLayoutIds, MAX_DECK_SLIDES } from "@/lib/deck-spec/build-deck";
+import { CUSTOM_COLOR_ROLES, CUSTOM_TEXT_STYLES } from "@/lib/deck-spec/custom-slide";
 import { getDeckSpecCatalog } from "@/lib/deck-spec/layout-catalog";
 import { isLayoutShape, LAYOUT_SHAPES, type LayoutShape } from "@/lib/deck-spec/layout-shapes";
 import type { DeckSpec } from "@/lib/deck-spec/deck-spec";
@@ -10,8 +11,12 @@ import { normalizeTimelinePresentation } from "@/lib/timeline/timeline-ownership
 import { normalizeTablePresentation } from "@/lib/table/table-migration";
 import { isPresentation } from "@/lib/presentation/validation";
 import { LAYOUT_GRID } from "@/lib/layouts/layout-grid";
+import { syncJournalFrame } from "@/lib/layouts/journal-frame";
+import { JOURNAL_ACCENTS, JOURNAL_COLORS, JOURNAL_FRAME } from "@/lib/layouts/journal-tokens";
+import { SLIDE_LAYOUTS } from "@/lib/layouts/layout-registry";
+import { getLayoutStyle, getPresentationStyle, getTemplateStyle, isTemplateStyleId, TEMPLATE_STYLE_IDS, TEMPLATE_STYLES, type TemplateStyleId } from "@/lib/layouts/template-styles";
 import { WKND_COLORS } from "@/lib/layouts/layout-elements";
-import { DECK_THEMES, WKND_3D_DIR } from "@/lib/themes/deck-themes";
+import { DECK_THEMES, WKND_3D_DIR, WKND_3D_OBJECTS } from "@/lib/themes/deck-themes";
 import { applyThemeToSlide } from "@/lib/themes/apply-theme";
 import { duplicateSlideWithNewIds } from "@/lib/slides/slide-utils";
 import type { Presentation } from "@/types/presentation";
@@ -34,6 +39,9 @@ export function hash(value: unknown) { return createHash("sha256").update(canoni
 function normalize(presentation: Presentation) {
   return normalizeTablePresentation(normalizeTimelinePresentation(normalizeTeamPresentation(normalizeAgendaPresentation(presentation))));
 }
+
+// How many recent decks `list_layouts` counts layout use over.
+export const RECENT_DECKS = 10;
 
 function validatePresentation(value: unknown): asserts value is Presentation {
   if (!isPresentation(value)) throw new DeckError("INVALID_PRESENTATION", "The editor snapshot does not match the Presentation schema.");
@@ -63,6 +71,11 @@ type MutationOperation = "add" | "update" | "save" | "start" | "finish" | "move"
 const AGENT_EDITS = new Set<MutationOperation>(["add", "update", "move", "duplicate", "remove", "settings"]);
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 
+function readStyle(style: string): TemplateStyleId {
+  if (isTemplateStyleId(style)) return style;
+  throw new DeckError("UNKNOWN_STYLE", `Unknown style '${style}'. Styles: ${TEMPLATE_STYLE_IDS.join(", ")}.`);
+}
+
 export interface SpecCheck {
   valid: boolean;
   kind: "deck" | "slide";
@@ -75,15 +88,40 @@ export class DeckService {
   readonly events = new DeckEvents();
   constructor(readonly repository: FileRepository) {}
 
-  layouts(category?: string, layoutId?: string, shape?: string) {
+  layouts(category?: string, layoutId?: string, shape?: string, style?: string) {
     const catalog = getDeckSpecCatalog();
     if (shape && !isLayoutShape(shape)) throw new DeckError("UNKNOWN_SHAPE", `Unknown shape '${shape}'. Shapes: ${Object.keys(LAYOUT_SHAPES).join(", ")}.`);
-    const layouts = catalog.layouts.filter(item => (!category || item.category === category) && (!layoutId || item.id === layoutId) && (!shape || item.shapes.includes(shape as LayoutShape)));
+    const styleId = style === undefined ? undefined : readStyle(style);
+    const layouts = catalog.layouts.filter(item => (!category || item.category === category) && (!layoutId || item.id === layoutId) && (!shape || item.shapes.includes(shape as LayoutShape)) && (!styleId || item.style === styleId));
     if (layoutId && !layouts.length) throw new DeckError("UNSUPPORTED_LAYOUT", `Layout '${layoutId}' is not supported by DeckSpec. Use list_layouts for the ${catalog.layouts.length} supported layouts.`);
     return { ...catalog, layouts, maxSlides: MAX_DECK_SLIDES };
   }
-  brand() {
-    return { themes: DECK_THEMES, palette: WKND_COLORS, fontFamily: "Plus Jakarta Sans", width: 1920, height: 1080, grid: LAYOUT_GRID, object3dDirectory: WKND_3D_DIR };
+  // How many of the most recently changed decks use each layout, so an agent
+  // choosing between two layouts that fit equally well can take the one
+  // decks use less, and decks don't all look alike. Deleted decks and slides
+  // made by hand in the editor (they have no source) don't count.
+  async recentLayoutUse(limit = RECENT_DECKS) {
+    const uses: Record<string, number> = {};
+    let decks = 0;
+    for (const id of await this.repository.recentIds()) {
+      if (decks === limit) break;
+      const document = await this.repository.read(id).catch(() => null);
+      if (!document) continue;
+      decks++;
+      const layouts = new Set(document.presentation.slides.flatMap(slide => document.sources[slide.id]?.spec.layout ?? []));
+      for (const layout of layouts) uses[layout] = (uses[layout] ?? 0) + 1;
+    }
+    return { decks, uses };
+  }
+  // Fonts, colors and measurements of one template set (WKND 3D by default).
+  brand(style?: string) {
+    const styleId = style === undefined ? "wknd-3d" : readStyle(style);
+    const styles = TEMPLATE_STYLES.map(item => ({ id: item.id, name: item.name }));
+    if (styleId === "wknd-journal") {
+      return { style: styleId, styles, themes: [], palette: JOURNAL_COLORS, accents: JOURNAL_ACCENTS, fontFamily: getTemplateStyle(styleId).fontFamily, width: 1920, height: 1080, frame: JOURNAL_FRAME };
+    }
+    const textStyles = Object.fromEntries(Object.entries(CUSTOM_TEXT_STYLES).map(([name, { fontSize, fontWeight, use }]) => [name, { fontSize, fontWeight, use }]));
+    return { style: styleId, styles, themes: DECK_THEMES, palette: WKND_COLORS, fontFamily: "Plus Jakarta Sans", width: 1920, height: 1080, grid: LAYOUT_GRID, object3dDirectory: WKND_3D_DIR, colorRoles: CUSTOM_COLOR_ROLES, textStyles, objects3d: WKND_3D_OBJECTS };
   }
   private expose(document: DeckDocument) {
     const result = snapshot(document);
@@ -203,6 +241,8 @@ export class DeckService {
       const previous = new Map(document.presentation.slides.map(slide => [slide.id, hash(slide)]));
       document.createdAt ??= document.updatedAt;
       apply(document);
+      // Editor saves keep the editor's own frame; agent changes renumber it.
+      if (operation !== "save") this.syncJournal(document);
       validatePresentation(document.presentation);
       document.revision++;
       document.updatedAt = new Date().toISOString();
@@ -224,13 +264,29 @@ export class DeckService {
     });
   }
 
+  // Refills the automatic Journal frame parts (page numbers, journal labels)
+  // after slides were added, moved or rebuilt. Slides still matching their
+  // source stay revisable: their builtHash follows the renumbered slide.
+  private syncJournal(document: DeckDocument) {
+    if (getPresentationStyle(document.presentation) !== "wknd-journal") return;
+    const before = document.presentation.slides;
+    const after = syncJournalFrame(before);
+    if (after === before) return;
+    after.forEach((slide, index) => {
+      if (slide === before[index]) return;
+      const source = Object.hasOwn(document.sources, slide.id) ? document.sources[slide.id] : undefined;
+      if (source && !source.stale && source.builtHash === hash(before[index])) document.sources[slide.id] = { ...source, builtHash: hash(slide) };
+    });
+    document.presentation.slides = after;
+  }
+
   async add(input: z.input<typeof addSchema>) {
     const args = addSchema.parse(input);
     return this.mutate(args.deckId, args.expectedRevision, args.requestId, "add", args, document => {
       if (document.presentation.slides.length >= MAX_DECK_SLIDES) throw new DeckError("SLIDE_LIMIT", "A local deck holds at most 60 slides.");
       const after = args.afterSlideId ? document.presentation.slides.findIndex(s => s.id === args.afterSlideId) : document.presentation.slides.length - 1;
       if (after < 0) throw new DeckError("SLIDE_NOT_FOUND", "Insertion target slide not found.", 404);
-      const built = this.build({ ...document.defaults, slides: [args.slideSpec] });
+      const built = this.build({ ...document.defaults, title: document.presentation.title, style: getPresentationStyle(document.presentation), slides: [args.slideSpec] });
       const slide = built.presentation.slides[0];
       document.presentation.slides.splice(after + 1, 0, slide);
       document.sources[slide.id] = { spec: args.slideSpec, builtHash: hash(slide), stale: false };
@@ -248,7 +304,7 @@ export class DeckService {
         throw new DeckError("SLIDE_SOURCE_STALE", "This slide has manual changes. Supply a complete slideSpec and replaceManual:true to explicitly rebuild it.", 409);
       }
       const spec = args.slideSpec ?? { ...source!.spec, content: { ...source!.spec.content, ...args.contentPatch } };
-      const built = this.build({ ...document.defaults, slides: [spec] });
+      const built = this.build({ ...document.defaults, title: document.presentation.title, style: getPresentationStyle(document.presentation), slides: [spec] });
       const slide = { ...built.presentation.slides[0], id: args.slideId };
       document.presentation.slides[index] = slide;
       document.sources[args.slideId] = { spec, builtHash: hash(slide), stale: false };
@@ -297,7 +353,9 @@ export class DeckService {
     if (!parsed.success) {
       return { valid: false, kind, slideCount: 0, warnings: [], errors: parsed.error.issues.map(issue => ({ path: issue.path.join("."), message: issue.message })) };
     }
-    const spec = (kind === "deck" ? parsed.data : { slides: [parsed.data] }) as DeckSpec;
+    // A single slide has no deck around it, so it is checked in its own layout's style.
+    const template = kind === "slide" ? SLIDE_LAYOUTS.find(layout => layout.id === (parsed.data as { layout: string }).layout) : undefined;
+    const spec = (kind === "deck" ? parsed.data : { ...(template ? { style: getLayoutStyle(template) } : {}), slides: [parsed.data] }) as DeckSpec;
     const result = buildDeckFromSpec(spec);
     const errors = [...result.errors];
     if (!errors.length) {
@@ -384,15 +442,21 @@ export class DeckService {
   async updateSettings(input: z.input<typeof deckSettingsSchema>) {
     const args = deckSettingsSchema.parse(input);
     return this.mutate(args.deckId, args.expectedRevision, args.requestId, "settings", args, document => {
+      const style = getPresentationStyle(document.presentation);
+      if (args.theme !== undefined && args.theme !== "none" && !getTemplateStyle(style).themes) {
+        throw new DeckError("THEME_NOT_SUPPORTED", `Themes only apply to WKND 3D decks, and this deck is ${getTemplateStyle(style).name}.`);
+      }
       if (args.title !== undefined) document.presentation.title = args.title;
-      if (args.theme === undefined && args.footer === undefined) return;
+      // A Journal deck without footer.left shows its title as the running title.
+      const runningTitleChanged = style === "wknd-journal" && args.title !== undefined && document.defaults.footer?.left === undefined;
+      if (args.theme === undefined && args.footer === undefined && !runningTitleChanged) return;
       const theme = args.theme === undefined ? document.defaults.theme : args.theme === "none" ? undefined : args.theme;
       const footer = args.footer === undefined ? document.defaults.footer : { ...document.defaults.footer, ...args.footer };
       document.defaults = { ...(theme ? { theme } : {}), ...(footer ? { footer } : {}) };
       document.presentation.slides = document.presentation.slides.map(slide => {
         const source = Object.hasOwn(document.sources, slide.id) ? document.sources[slide.id] : undefined;
         if (source && !source.stale && source.builtHash === hash(slide)) {
-          const built = this.build({ ...document.defaults, slides: [source.spec] });
+          const built = this.build({ ...document.defaults, title: document.presentation.title, style, slides: [source.spec] });
           const rebuilt = { ...built.presentation.slides[0], id: slide.id };
           document.sources[slide.id] = { spec: source.spec, builtHash: hash(rebuilt), stale: false };
           return rebuilt;

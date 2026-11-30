@@ -1,10 +1,12 @@
 import { estimateTextCapacity } from "@/lib/deck-spec/build-deck";
 import { COMPONENT_LAYOUTS, type ComponentLayout } from "@/lib/deck-spec/component-layouts";
+import { CUSTOM_LAYOUT_ID, CUSTOM_MAX_ELEMENTS, CUSTOM_SLIDE_EXAMPLE } from "@/lib/deck-spec/custom-slide";
 import { DECK_SPEC_VERSION } from "@/lib/deck-spec/deck-spec";
 import { LAYOUT_SHAPES, SHAPES_BY_LAYOUT, type LayoutShape } from "@/lib/deck-spec/layout-shapes";
-import { STATIC_LAYOUT_CONTENT, TABLE_HEADER_FIELDS, type StaticField, type StaticItemField } from "@/lib/deck-spec/static-layouts";
+import { LOOK_FIELDS, STATIC_LAYOUT_CONTENT, TABLE_HEADER_FIELDS, type StaticField, type StaticItemField } from "@/lib/deck-spec/static-layouts";
 import { createDefaultAgenda, MAX_AGENDA_ITEMS } from "@/lib/agenda/agenda-model";
 import { SLIDE_LAYOUTS } from "@/lib/layouts/layout-registry";
+import { getLayoutStyle, TEMPLATE_STYLES, type TemplateStyleId } from "@/lib/layouts/template-styles";
 import { createDefaultTable, getTableRowLimit, MAX_TABLE_COLUMNS } from "@/lib/table/table-model";
 import { createDefaultTeam, getTeamLimits, teamHasLeader } from "@/lib/team/team-model";
 import { createDefaultTimeline, getTimelinePhaseLimit } from "@/lib/timeline/timeline-model";
@@ -20,6 +22,8 @@ type CatalogField = Record<string, unknown>;
 interface CatalogLayout {
   id: string;
   name: string;
+  // The template set it belongs to; a deck only uses layouts of its own style.
+  style: TemplateStyleId;
   category: string;
   // What the slide looks like; see LAYOUT_SHAPES.
   shapes: readonly LayoutShape[];
@@ -46,7 +50,9 @@ function describeItemField(field: StaticItemField, slide: Slide, layoutId: strin
       description: field.description,
       ...(capacity ? { maxChars: capacity.characters, maxLines: capacity.lines } : {}),
     },
-    example: element ? (field.lines ? element.text.split("\n") : element.text) : undefined,
+    // An element that is empty in the template, such as a Journal answer
+    // line, has no example.
+    example: element?.text ? (field.lines ? element.text.split("\n") : element.text) : undefined,
   };
 }
 
@@ -54,6 +60,11 @@ function describeStaticFields(fields: Record<string, StaticField>, slide: Slide,
   const described: Record<string, CatalogField> = {};
   const example: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(fields)) {
+    if (field.type === "choice") {
+      // Look options change how the slide looks, not what it says.
+      described[key] = { type: typeof field.default === "number" ? "number" : "string", enum: field.values, default: field.default, required: false, ...(LOOK_FIELDS.includes(key) ? { look: true } : {}), description: field.description };
+      continue;
+    }
     if (field.type !== "list") {
       const result = describeItemField(field, slide, layoutId, "");
       described[key] = result.field;
@@ -64,13 +75,17 @@ function describeStaticFields(fields: Record<string, StaticField>, slide: Slide,
     const items: Record<string, CatalogField> = {};
     for (const [name, itemField] of Object.entries(field.fields)) items[name] = describeItemField(itemField, slide, layoutId, firstKey).field;
     described[key] = { type: "array", minItems: field.min, maxItems: field.max, ...(field.counts ? { allowedCounts: field.counts } : {}), description: field.description, items };
-    example[key] = Array.from({ length: field.max }, (_, index) => {
+    // Slots left empty in the template (such as a stack's spare layers) are
+    // not part of the example, as long as the list keeps its minimum.
+    const all = Array.from({ length: field.max }, (_, index) => {
       const itemKey = field.keys?.[index] ?? String(index + 1);
       return Object.fromEntries(Object.entries(field.fields).flatMap(([name, itemField]) => {
         const value = describeItemField(itemField, slide, layoutId, itemKey).example;
         return value === undefined ? [] : [[name, value]];
       }));
     });
+    const filled = all.filter((item) => Object.keys(item).length > 0 || field.fields[Object.keys(field.fields)[0]]?.type === "image");
+    example[key] = filled.length >= field.min ? filled : all;
   }
   return { fields: described, example };
 }
@@ -246,24 +261,43 @@ export function getDeckSpecCatalog() {
     const fixed = STATIC_LAYOUT_CONTENT.find((layout) => layout.layoutId === template.id);
     const component = COMPONENT_LAYOUTS.find((layout) => layout.layoutId === template.id);
     if (!fixed && !component) return [];
-    const base = { id: template.id, name: template.name, category: template.category, shapes: SHAPES_BY_LAYOUT[template.id] ?? [] };
+    const base = { id: template.id, name: template.name, style: getLayoutStyle(template), category: template.category, shapes: SHAPES_BY_LAYOUT[template.id] ?? [] };
     if (fixed) return [{ ...base, purpose: fixed.purpose, ...describeStaticFields(fixed.fields, template.slide, template.id) }];
     return [{ ...base, purpose: component!.purpose, ...describeComponent(component!, template.slide) }];
+  });
+  layouts.push({
+    id: CUSTOM_LAYOUT_ID,
+    name: "Custom slide",
+    style: "wknd-3d",
+    category: "custom",
+    shapes: [],
+    purpose: "Your own composition on the brand grid, for content no template, look option or item count fits. Read `wknd-deck guide custom-slides` first.",
+    fields: {
+      elements: {
+        type: "array", minItems: 1, maxItems: CUSTOM_MAX_ELEMENTS, required: true,
+        description: "Elements in grid slots, drawn in order: text, shape, image, object3d or cards. See `wknd-deck guide custom-slides` for their fields, the color roles and text styles.",
+      },
+    },
+    example: CUSTOM_SLIDE_EXAMPLE,
   });
 
   return {
     version: DECK_SPEC_VERSION,
     description: "Build a Weekend (WKND) branded deck by choosing a layout for each slide and filling its content fields. Layouts own all positions, colors and fonts.",
     rules: [
-      "Send a DeckSpec: { version: 1, title, theme?, footer?: { left?, note? }, slides: [{ layout, theme?, content }] }.",
+      "Send a DeckSpec: { version: 1, title, style?, theme?, footer?: { left?, note? }, slides: [{ layout, theme?, content }] }.",
+      "style picks the template set: wknd-3d (the default) or wknd-journal. Every slide uses a layout of that style; the two sets never mix in one deck.",
       "Use only layout ids and content fields listed here. Unknown fields are ignored.",
       "Text must fit: maxChars and maxLines are estimates, and text that does not fit is reported as an error to shorten.",
       "Lists have fixed item counts (minItems–maxItems, or only the allowedCounts when given). Optional fields that are left out are removed from the slide.",
       "Use \"\\n\" in titles to break lines on purpose.",
       "A good deck opens with a cover, may use an agenda and a spotlight divider before each section, and closes with wknd-thank-you or wknd-questions.",
       "Write in the language of the brief. Component layouts (agenda, team, timeline) write an English intro when intro is left out, so set intro for decks in other languages.",
-      "Leave out theme to keep each layout's own colors, which is the usual WKND look.",
+      "Leave out theme to keep each layout's own colors, which is the usual WKND look. Themes only apply to wknd-3d decks.",
+      "layout \"custom\" is a custom slide (wknd-3d only): elements in 24 × 12 grid slots with color roles, named text styles and 3D objects, for content no layout fits.",
+      "Fields marked look: true are look options, such as side (mirror the slide) and object (another 3D object, or none). They go in content like other fields; leave them out for the template's own look.",
     ],
+    styles: TEMPLATE_STYLES.map((style) => ({ id: style.id, name: style.name, description: style.description, themes: style.themes })),
     themes: DECK_THEMES.map((theme) => ({ id: theme.id, name: theme.name })),
     shapes: LAYOUT_SHAPES,
     layouts,

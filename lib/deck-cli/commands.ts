@@ -6,6 +6,9 @@ import {
   type DeckApi, type DeckDetail, type DeckSummary, type Issue, type RunStore, type SlideDetail,
 } from "./api";
 import { GUIDE_TOPICS, readGuide, type GuidePaths } from "./guide";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve as resolvePath, join as joinPath } from "node:path";
+import { CUSTOM_LAYOUT_ID, customElementIds } from "../deck-spec/custom-ids";
 
 export interface CliContextApi {
   api: DeckApi;
@@ -91,10 +94,28 @@ const position = (deck: { slides: { id: string }[] }, slideId: string) => deck.s
 // Template slides show their own content; the layout's built-in texts (logo
 // labels, default intros) would only mislead. Hand-edited slides show their text.
 function slideTitle(slide: SlideDetail) {
-  const content = slide.source && !slide.source.stale ? slide.source.spec.content : undefined;
+  const own = slide.source && !slide.source.stale ? slide.source.spec.content : undefined;
+  // A custom slide on a template is named like the template.
+  const content = isRecord(own?.base) && isRecord(own.base.content) && Object.values(own.base.content).some(value => typeof value === "string") ? own.base.content : own;
   if (slide.source && !slide.source.stale) {
+    // A custom slide is named after its biggest text.
+    if (Array.isArray(content?.elements)) {
+      const texts = content.elements.filter(isRecord);
+      for (const style of ["title", "display", "heading", "lead"]) {
+        const found = texts.find(item => item.type === "text" && item.style === style && typeof item.text === "string");
+        if (found) return oneLine(String(found.text));
+      }
+      return "";
+    }
     for (const key of ["title", "eyebrow", "subtitle"]) {
       if (typeof content?.[key] === "string" && content[key]) return oneLine(content[key] as string);
+    }
+    // A slide about one item of a list (a Journal focus run) is named after it.
+    const items = content?.items;
+    const current = content?.current;
+    if (Array.isArray(items) && typeof current === "number") {
+      const item = items[current - 1] as Record<string, unknown> | undefined;
+      if (typeof item?.text === "string") return oneLine(item.text);
     }
     return "";
   }
@@ -207,7 +228,7 @@ function layoutField(name: string, field: Record<string, unknown>, indent: strin
     const lines = Number(field.maxLines ?? 1);
     parts.push(`≤ ${field.maxChars} chars · ${plural(lines, "line")}${lines > 1 ? ` (≈${Math.floor(field.maxChars / lines)} per line)` : ""}`);
   }
-  if (Array.isArray(field.enum)) parts.push(`one of ${field.enum.join(", ")}`);
+  if (Array.isArray(field.enum)) parts.push(`one of ${field.enum.join(", ")}${field.default !== undefined ? ` (default ${field.default})` : ""}`);
   if (typeof field.description === "string") parts.push(field.description);
   const label = `${indent}${name}${required ? "*" : ""}`;
   const lines = [`${label.padEnd(26)} ${parts.join(". ")}`.trimEnd()];
@@ -238,37 +259,51 @@ const guide: CommandDefinition = {
 
 const layouts: CommandDefinition = {
   name: "layouts", group: "Read",
-  usage: "layouts [--category <name>] [--shape <shape>]",
-  summary: "List the templates: id, purpose and shapes, one per line",
-  help: "A category says what a template is for; a shape says what it looks like. When the user asks for a look, such as \"two columns with text and a photo\", filter by shape.",
+  usage: "layouts [--style <style>] [--category <name>] [--shape <shape>]",
+  summary: "List the templates: id, purpose, shapes and recent use, one per line",
+  help: "A style is a template set (wknd-3d or wknd-journal); a deck uses one. A category says what a template is for; a shape says what it looks like. When the user asks for a look, such as \"two columns with text and a photo\", filter by shape. \"Used in N of the last M decks\" counts the decks changed most recently: when two templates fit equally well, take the one used less.",
   args: [],
   options: {
+    style: { type: "string", description: "Only one template set: wknd-3d or wknd-journal" },
     category: { type: "string", description: "Only one category, such as cover, agenda, bento, image, stats, text, timeline, team or table" },
     shape: { type: "string", description: "Only templates with this look, such as text-image, two-column, numbers or statement" },
   },
   async run(ctx, _args, options) {
+    const style = options.style as string | undefined;
     const category = options.category as string | undefined;
     const shape = options.shape as string | undefined;
-    const catalog = await ctx.api.call<{ shapes?: Record<string, string>; layouts: { id: string; category: string; purpose: string; shapes?: string[] }[] }>("list_layouts", {});
+    const catalog = await ctx.api.call<{ shapes?: Record<string, string>; styles?: { id: string; name: string }[]; recentDecks?: number; layouts: { id: string; style?: string; category: string; purpose: string; shapes?: string[]; usedInRecentDecks?: number }[] }>("list_layouts", {});
     const shapes = catalog.shapes ?? {};
+    const recentDecks = catalog.recentDecks ?? 0;
+    const styles = catalog.styles ?? [];
+    const styleOf = (layout: { style?: string }) => layout.style ?? "wknd-3d";
     const categories = [...new Set(catalog.layouts.map(layout => layout.category))];
+    if (style && !styles.some(item => item.id === style)) throw new CliError("UNKNOWN_STYLE", `Unknown style "${style}". Styles: ${styles.map(item => item.id).join(", ")}.`, [], 2);
     if (category && !categories.includes(category)) throw new CliError("UNKNOWN_CATEGORY", `No templates in category "${category}". Categories: ${categories.join(", ")}.`, [], 2);
     if (shape && !Object.hasOwn(shapes, shape)) throw new CliError("UNKNOWN_SHAPE", `Unknown shape "${shape}". Shapes: ${Object.keys(shapes).join(", ")}.`, [], 2);
-    const chosen = catalog.layouts.filter(layout => (!category || layout.category === category) && (!shape || layout.shapes?.includes(shape)));
+    const chosen = catalog.layouts.filter(layout => (!style || styleOf(layout) === style) && (!category || layout.category === category) && (!shape || layout.shapes?.includes(shape)));
+    // Grouped by category, and by style first when more than one style is listed.
+    const multipleStyles = new Set(chosen.map(styleOf)).size > 1;
+    const styleName = (id: string) => styles.find(item => item.id === id)?.name ?? id;
     const groups = new Map<string, string[]>();
     for (const layout of chosen) {
-      const line = `  ${layout.id.padEnd(26)} ${layout.purpose}${layout.shapes?.length ? ` [${layout.shapes.join(", ")}]` : ""}`;
-      groups.set(layout.category, [...(groups.get(layout.category) ?? []), line]);
+      const used = layout.usedInRecentDecks ?? 0;
+      const line = `  ${layout.id.padEnd(26)} ${layout.purpose}${layout.shapes?.length ? ` [${layout.shapes.join(", ")}]` : ""}${used ? ` · used in ${used} of the last ${recentDecks} decks` : ""}`;
+      const group = multipleStyles ? `${styleName(styleOf(layout))} (${styleOf(layout)}) · ${layout.category}` : layout.category;
+      groups.set(group, [...(groups.get(group) ?? []), line]);
     }
     const text = chosen.length
       ? [...groups].map(([name, lines]) => `${name}\n${lines.join("\n")}`).join("\n\n")
-      : `No ${category} template has the shape "${shape}". Run \`wknd-deck layouts --shape ${shape}\` to see it in other categories.`;
+      : style && !shape && !category
+        ? `${styleName(style)} has no templates yet.`
+        : `No${style ? ` ${styleName(style)}` : ""}${category ? ` ${category}` : ""} template${shape ? ` has the shape "${shape}"` : " matches"}.${shape ? ` Run \`wknd-deck layouts --shape ${shape}\` to see it in other categories.` : ""}`;
     const shapeLines = Object.entries(shapes).map(([name, description]) => `  ${name.padEnd(14)} ${description}`);
     return {
-      data: { layouts: chosen.map(({ id, category: group, purpose, shapes: looks }) => ({ id, category: group, purpose, shapes: looks ?? [] })) },
+      data: { recentDecks, layouts: chosen.map(({ id, category: group, purpose, shapes: looks, usedInRecentDecks, ...layout }) => ({ id, style: styleOf(layout), category: group, purpose, shapes: looks ?? [], usedInRecentDecks: usedInRecentDecks ?? 0 })) },
       text: [
         text,
         "",
+        ...(recentDecks ? [`Recent use counts the last ${recentDecks} deck${recentDecks === 1 ? "" : "s"} changed; a template without it is in none of them. When two templates fit equally well, take the one used less.`, ""] : []),
         "Run `wknd-deck layouts show <layout>` for a template's fields and limits.",
         ...(shape ? [] : ["", "Shapes (filter with --shape <shape>):", ...shapeLines]),
       ].join("\n"),
@@ -289,12 +324,18 @@ const layoutsShow: CommandDefinition = {
     const chosen = layoutIds.map(id => catalog.layouts.find(layout => layout.id === id)!);
     const text = chosen.map(layout => {
       const fields = isRecord(layout.fields) ? layout.fields : {};
+      const looks = Object.entries(fields).filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]) && entry[1].look === true);
       return [
         `${layout.id} — ${layout.name} (${layout.category})`,
         String(layout.purpose ?? ""),
+        `Style: ${layout.style ?? "wknd-3d"}`,
         ...(Array.isArray(layout.shapes) && layout.shapes.length ? [`Shapes: ${layout.shapes.join(", ")}`] : []),
         "Fields (* = required):",
-        ...Object.entries(fields).flatMap(([name, field]) => isRecord(field) ? layoutField(name, field, "  ") : []),
+        ...Object.entries(fields).flatMap(([name, field]) => isRecord(field) && field.look !== true ? layoutField(name, field, "  ") : []),
+        ...(looks.length ? [
+          "Look options (set them in content like a field; leave them out for the template's own look):",
+          ...looks.flatMap(([name, field]) => layoutField(name, field, "  ")),
+        ] : []),
         "Example shape (long texts shortened; --json has the full example):",
         JSON.stringify(shortened(layout.example)),
       ].join("\n");
@@ -325,19 +366,52 @@ const layoutsUsage: CommandDefinition = {
 
 const brand: CommandDefinition = {
   name: "brand", group: "Read",
-  usage: "brand",
-  summary: "Themes, palette tokens, fonts and the grid",
+  usage: "brand [--style <style>]",
+  summary: "Themes, palette tokens, fonts and the grid of a template set",
   args: [],
-  async run(ctx) {
-    const result = await ctx.api.call<Record<string, unknown>>("get_brand_styles", {});
+  options: { style: { type: "string", description: "The template set: wknd-3d (default) or wknd-journal" } },
+  async run(ctx, _args, options) {
+    const style = options.style as string | undefined;
+    const result = await ctx.api.call<Record<string, unknown>>("get_brand_styles", style ? { style } : {});
     const themes = Array.isArray(result.themes) ? result.themes as Record<string, unknown>[] : [];
     const palette = isRecord(result.palette) ? result.palette : {};
+    const styles = Array.isArray(result.styles) ? result.styles as { id: string; name: string }[] : [];
+    const others = styles.filter(item => item.id !== (result.style ?? "wknd-3d"));
+    const otherLines = others.length ? ["", `Other template sets: ${others.map(item => `${item.name} (\`wknd-deck brand --style ${item.id}\`)`).join(", ")}`] : [];
+    if (result.style === "wknd-journal") {
+      const frame = isRecord(result.frame) ? result.frame : {};
+      const accents = isRecord(result.accents) ? result.accents : {};
+      const lines = [
+        `WKND Journal · font: ${result.fontFamily} · canvas ${result.width}×${result.height}`,
+        `Frame: ${frame.marginX} px side margins, rules at y ${frame.topRule} and y ${frame.bottomRule}; the running title, section label and page number are filled automatically`,
+        "Themes: none. Journal colors are fixed by each template",
+        `Accents: ${Object.entries(accents).map(([name, meaning]) => `${name} = ${meaning}`).join("; ")}`,
+        `Palette: ${Object.entries(palette).map(([name, value]) => `${name} ${value}`).join(", ")}`,
+        ...otherLines,
+      ];
+      return { data: result, text: lines.join("\n") };
+    }
     const grid = isRecord(result.grid) ? result.grid : {};
+    const roles = Array.isArray(result.colorRoles) ? result.colorRoles.map(String) : [];
+    const textStyles = isRecord(result.textStyles) ? Object.entries(result.textStyles).filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1])) : [];
+    const objects = Array.isArray(result.objects3d) ? result.objects3d.map(String) : [];
     const lines = [
       `Font: ${result.fontFamily} · canvas ${result.width}×${result.height}`,
       `Grid: ${grid.columns} columns × ${grid.rows} rows, ${grid.columnWidth}×${grid.rowHeight} px modules, ${grid.gutter} px gutter, margins ${grid.marginX} px (sides) and ${grid.marginY} px (top and bottom)`,
       `Themes: ${themes.map(theme => theme.id).join(", ")}, or none to keep each template's own colors`,
       `Palette: ${Object.entries(palette).map(([name, value]) => `${name} ${value}`).join(", ")}`,
+      ...(roles.length ? [
+        "",
+        "Color roles of custom slides, per theme:",
+        `  ${"theme".padEnd(8)} ${["background", ...roles].map(role => role.padEnd(10)).join(" ")}`,
+        ...themes.map(theme => {
+          const colors = isRecord(theme.colors) ? theme.colors : {};
+          return `  ${String(theme.id).padEnd(8)} ${["background", ...roles].map(role => String(colors[role] ?? "").padEnd(10)).join(" ")}`;
+        }),
+      ] : []),
+      ...(textStyles.length ? ["", "Text styles of custom slides:", ...textStyles.map(([name, style]) => `  ${name.padEnd(9)} ${style.fontSize} px${Number(style.fontWeight) >= 600 ? ", bold" : ""}: ${style.use}`)] : []),
+      ...(objects.length ? ["", `3D objects: ${objects.join(", ")}`] : []),
+      ...otherLines,
     ];
     return { data: { ...result, themes: themes.map(theme => theme.id) }, text: lines.join("\n") };
   },
@@ -371,11 +445,11 @@ const deckShow: CommandDefinition = {
     }));
     const found = placeholders(deck);
     const lines = [
-      `${deck.deckId}  "${deck.title}"  revision ${deck.revision}  theme ${deck.defaults.theme ?? "none"}${deck.agentWork ? `  agent run ${deck.agentWork.status}` : ""}`,
+      `${deck.deckId}  "${deck.title}"  revision ${deck.revision}  style ${deck.style ?? "wknd-3d"}  theme ${deck.defaults.theme ?? "none"}${deck.agentWork ? `  agent run ${deck.agentWork.status}` : ""}`,
       ...slides.map(slide => `${String(slide.number).padStart(3)}  ${shortId(slide.id)}  ${(slide.layout ?? "—").padEnd(26)} ${slide.title}${slide.manual ? "  (manual)" : ""}`),
       ...(found.length ? ["", "Placeholders:", ...found.map(item => `  slide ${item.slide}: ${item.placeholders.join(", ")}`)] : []),
     ];
-    return { data: { deckId: deck.deckId, title: deck.title, revision: deck.revision, theme: deck.defaults.theme ?? null, footer: deck.defaults.footer ?? null, agentWork: deck.agentWork ?? null, slides, placeholders: found }, text: lines.join("\n") };
+    return { data: { deckId: deck.deckId, title: deck.title, revision: deck.revision, style: deck.style ?? "wknd-3d", theme: deck.defaults.theme ?? null, footer: deck.defaults.footer ?? null, agentWork: deck.agentWork ?? null, slides, placeholders: found }, text: lines.join("\n") };
   },
 };
 
@@ -647,6 +721,339 @@ const slideDelete: CommandDefinition = {
   },
 };
 
+const slideDetach: CommandDefinition = {
+  name: "slide detach", group: "Build and change",
+  usage: "slide detach <deck> <slide> [--replace-manual]",
+  summary: "Turn a template slide into a custom slide that looks the same, to move or restyle its parts",
+  help: "The slide keeps its template, content, look options and theme, so it looks the same. After it, `element list` names the template's parts, and `element update`, `element add` and `element delete` change them.",
+  args: [{ name: "deck" }, { name: "slide" }],
+  options: { "replace-manual": { type: "boolean", description: "Allow it on a slide that was edited by hand, once the user asked for it; the hand edits are lost" } },
+  async run(ctx, [deckId, slideRef], options) {
+    const deck = await getDeck(ctx, deckId);
+    const slideId = resolveSlide(deck, slideRef);
+    const slide = deck.slides.find(item => item.id === slideId)!;
+    const number = position(deck, slideId);
+    if (!slide.source) throw new CliError("NOT_A_TEMPLATE", `Slide ${number} was made by hand in the editor, so it has no template to build on.`);
+    const spec = slide.source.spec;
+    if (spec.layout === CUSTOM_LAYOUT_ID) throw new CliError("ALREADY_CUSTOM", `Slide ${number} is a custom slide already. Run \`wknd-deck element list ${deck.deckId} ${number}\` for its parts and elements.`);
+    if (slide.source.stale && !options["replace-manual"]) {
+      throw new CliError("SLIDE_SOURCE_STALE", `Slide ${number} was edited by hand, so it is not changed unless the user asked for it. If they did, run the same command with --replace-manual; the hand edits are lost.`);
+    }
+    const base = { layout: spec.layout, content: spec.content ?? {} };
+    const slideSpec = { layout: CUSTOM_LAYOUT_ID, ...(spec.theme ? { theme: spec.theme } : {}), content: { base, elements: [] } };
+    const result = await editDeck(ctx, deck, "update_slide", { slideId, slideSpec, ...(slide.source.stale ? { replaceManual: true } : {}) });
+    const parts = await baseParts(ctx, base);
+    return {
+      data: { deckId: result.deckId, revision: result.revision, slide: { number, id: slideId }, base: spec.layout, parts: parts.map(part => part.id) },
+      text: `Slide ${number} is now a custom slide on ${spec.layout}; it looks the same. Its parts: ${parts.map(part => part.id).join(", ")}.`,
+    };
+  },
+};
+
+// Slides per render request, and how long one request may take.
+const RENDER_BATCH = 5;
+const RENDER_REQUEST_MS = 180_000;
+
+const slideRender: CommandDefinition = {
+  name: "slide render", group: "Read",
+  usage: "slide render <deck> [slide...] [--out <dir>]",
+  summary: "Save a PNG picture of slides, every slide by default, to look at what you built",
+  help: [
+    "Writes <out>/<deck>/slide-<number>.png, one per slide, and prints their paths; open them to check the slides.",
+    "--out defaults to ./renders. Rendering needs the WKND Deck app open (or `npm run dev` with the deck service in a source checkout), and takes a few seconds per slide.",
+  ].join("\n"),
+  args: [{ name: "deck" }, { name: "slide", optional: true, variadic: true }],
+  options: { out: { type: "string", description: "Folder for the pictures (default ./renders)" } },
+  async run(ctx, [deckId, ...slideRefs], options) {
+    const deck = await getDeck(ctx, deckId);
+    const slideIds = slideRefs.length ? [...new Set(slideRefs.map(ref => resolveSlide(deck, ref)))] : deck.slides.map(slide => slide.id);
+    const folder = resolvePath(typeof options.out === "string" ? options.out : "renders", deck.deckId);
+    await mkdir(folder, { recursive: true });
+    const files: { number: number; id: string; path: string }[] = [];
+    for (let start = 0; start < slideIds.length; start += RENDER_BATCH) {
+      const batch = slideIds.slice(start, start + RENDER_BATCH);
+      if (slideIds.length > RENDER_BATCH) ctx.progress(`Rendering slides ${start + 1}–${start + batch.length} of ${slideIds.length}…`);
+      const result = await ctx.api.call<{ renders: { slideId: string; number: number; png: string }[] }>("render_slides", { deckId: deck.deckId, slideIds: batch }, { timeoutMs: RENDER_REQUEST_MS });
+      for (const render of result.renders) {
+        const path = joinPath(folder, `slide-${String(render.number).padStart(2, "0")}.png`);
+        await writeFile(path, Buffer.from(render.png, "base64"));
+        files.push({ number: render.number, id: render.slideId, path });
+      }
+    }
+    return {
+      data: { deckId: deck.deckId, revision: deck.revision, renders: files },
+      text: [`Rendered ${plural(files.length, "slide")} of ${deck.deckId} at revision ${deck.revision}:`, ...files.map(file => `  ${String(file.number).padStart(2)}  ${file.path}`)].join("\n"),
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Elements of custom slides
+// ---------------------------------------------------------------------------
+
+type ElementSpec = Record<string, unknown> & { id: string };
+
+// The custom slide a command changes, with every element given its id so the
+// ids stay put when elements move.
+async function customSlide(ctx: CliContextApi, deckId: string, slideRef: string, replaceManual = false) {
+  const deck = await getDeck(ctx, deckId);
+  const slideId = resolveSlide(deck, slideRef);
+  const slide = deck.slides.find(item => item.id === slideId)!;
+  const number = position(deck, slideId);
+  if (!slide.source) throw new CliError("NOT_CUSTOM", `Slide ${number} has no spec to change: it was made by hand in the editor. Element commands work on custom slides only.`);
+  const spec = slide.source.spec;
+  if (spec.layout !== CUSTOM_LAYOUT_ID) throw new CliError("NOT_CUSTOM", `Slide ${number} uses the template ${spec.layout}. Element commands work on custom slides only; change it with \`wknd-deck slide update ${deck.deckId} ${number} --patch '<json>'\`.`);
+  if (slide.source.stale && !replaceManual) {
+    throw new CliError("SLIDE_SOURCE_STALE", `Slide ${number} was edited by hand, so it is not changed unless the user asked for it. If they did, run the same command with --replace-manual; it starts from the slide's last spec, so the hand edits are lost.`);
+  }
+  const raw = Array.isArray(spec.content?.elements) ? spec.content.elements : [];
+  const ids = customElementIds(raw);
+  const elements: ElementSpec[] = raw.map((element, index) => ({ id: ids[index], ...(isRecord(element) ? element : {}) }));
+  const base = isRecord(spec.content?.base) && typeof spec.content.base.layout === "string"
+    ? { layout: spec.content.base.layout, content: isRecord(spec.content.base.content) ? spec.content.base.content : {} }
+    : undefined;
+  const parts = base ? await baseParts(ctx, base) : [];
+  return { deck, slideId, number, spec, elements, base, parts, manual: slide.source.stale };
+}
+
+// The parts of the template a custom slide is built on, as the builder names
+// them: text and photo fields, list items ("cards-2") and the 3D object.
+interface CliPart { id: string; kind: "text" | "image" | "group" | "object"; field: string; index?: number; itemFields: string[]; value?: unknown }
+type BaseSpec = { layout: string; content: Record<string, unknown> };
+
+async function baseParts(ctx: CliContextApi, base: BaseSpec): Promise<CliPart[]> {
+  const catalog = await ctx.api.call<{ layouts: { id: string; fields: Record<string, Record<string, unknown>> }[] }>("list_layouts", {});
+  const layout = catalog.layouts.find(item => item.id === base.layout);
+  if (!layout) return [];
+  const parts: CliPart[] = [];
+  for (const [key, field] of Object.entries(layout.fields)) {
+    const value = base.content[key];
+    if (field.look === true) {
+      if (key === "object" && value !== "none") parts.push({ id: "object", kind: "object", field: key, itemFields: [], value: value ?? field.default });
+    } else if (field.type === "string") {
+      if (typeof value === "string" && value.trim()) parts.push({ id: key, kind: "text", field: key, itemFields: [], value });
+    } else if (field.type === "image-url") {
+      parts.push({ id: key, kind: "image", field: key, itemFields: [], value });
+    } else if (field.type === "array" && Array.isArray(value)) {
+      const itemFields = isRecord(field.items) ? Object.keys(field.items) : [];
+      value.forEach((item, index) => parts.push({ id: `${key}-${index + 1}`, kind: "group", field: key, index, itemFields, value: item }));
+    }
+  }
+  return parts;
+}
+
+const PART_CHANGES = ["slot", "style", "color", "align", "hidden"];
+
+function partLine(part: CliPart, change: ElementSpec | undefined) {
+  const detail = part.kind === "group" && isRecord(part.value)
+    ? oneLine(String(Object.values(part.value).find(value => typeof value === "string") ?? ""), 40)
+    : typeof part.value === "string" ? oneLine(part.value, 40) : "";
+  const changes = change ? Object.entries(change).filter(([key]) => key !== "id").map(([key, value]) => key === "slot" ? slotText(value) : key === "hidden" ? "hidden" : `${key} ${value}`).join(", ") : "template place";
+  return `  ${part.id.padEnd(12)} ${`part/${part.kind}`.padEnd(18)} ${changes.padEnd(24)} ${detail}`.trimEnd();
+}
+
+function elementIndex(elements: ElementSpec[], ref: string, number: number) {
+  const index = elements.findIndex(element => element.id === ref);
+  if (index < 0) throw new CliError("ELEMENT_NOT_FOUND", `Slide ${number} has no element "${ref}". Its elements: ${elements.map(element => element.id).join(", ")}.`);
+  return index;
+}
+
+// "slides[0].content.elements[2].text" → "element title · text"
+function elementIssues(issues: Issue[], elements: ElementSpec[]) {
+  return issues.map(issue => {
+    const match = /^(?:slides\[0\]\.)?content\.elements\[(\d+)\]\.?(.*)$/.exec(issue.path);
+    const baseField = /^(?:slides\[0\]\.)?content\.base\.content\.?(.*)$/.exec(issue.path);
+    if (baseField) return { ...issue, path: `template text · ${baseField[1]}` };
+    if (!match) return { ...issue, path: issue.path.replace(/^slides\[0\]\.?/, "") };
+    const id = elements[Number(match[1])]?.id ?? `#${Number(match[1]) + 1}`;
+    return { ...issue, path: `element ${id}${match[2] ? ` · ${match[2]}` : ""}` };
+  });
+}
+
+async function saveElements(ctx: CliContextApi, target: Awaited<ReturnType<typeof customSlide>>, elements: ElementSpec[], done: string, base = target.base) {
+  const slideSpec = { ...target.spec, content: { ...target.spec.content, elements, ...(base ? { base } : {}) } };
+  let result: DeckSummary;
+  try {
+    result = await editDeck(ctx, target.deck, "update_slide", { slideId: target.slideId, slideSpec, ...(target.manual ? { replaceManual: true } : {}) });
+  } catch (error) {
+    if (error instanceof CliError && error.issues.length) throw new CliError(error.code, "Nothing was saved: the slide has errors.", elementIssues(error.issues, elements), error.exitCode);
+    throw error;
+  }
+  const warnings = elementIssues(result.warnings ?? [], elements);
+  const text = [done, ...(warnings.length ? ["Warnings (fix them unless the user wants it this way):", ...warnings.map(issue => `  ${issue.path}: ${issue.message}`)] : [])].join("\n");
+  return { data: { deckId: result.deckId, revision: result.revision, slide: { number: target.number, id: target.slideId }, elements: elements.map(element => element.id), warnings }, text };
+}
+
+const slotText = (slot: unknown) => isRecord(slot) ? `col ${slot.col} row ${slot.row} · ${slot.cols}×${slot.rows}` : "no slot";
+
+function elementLine(element: ElementSpec) {
+  const kind = element.type === "text" ? `text/${element.style}` : element.type === "shape" ? `shape/${element.shape}` : element.type === "object3d" ? `object3d/${element.object}` : String(element.type);
+  const detail = element.type === "text" && typeof element.text === "string" ? oneLine(element.text, 60)
+    : element.type === "cards" && Array.isArray(element.items) ? element.items.map(item => isRecord(item) ? oneLine(String(item.title ?? ""), 20) : "").join(" | ")
+      : "";
+  return `  ${element.id.padEnd(12)} ${kind.padEnd(18)} ${slotText(element.slot).padEnd(24)} ${detail}`.trimEnd();
+}
+
+const replaceManualOption = { "replace-manual": { type: "boolean" as const, description: "Allow changing a custom slide that was edited by hand, once the user asked for it" } };
+
+const elementList: CommandDefinition = {
+  name: "element list", group: "Read",
+  usage: "element list <deck> <slide>",
+  summary: "List a custom slide's elements: id, type, slot and text, bottom to top",
+  args: [{ name: "deck" }, { name: "slide" }],
+  async run(ctx, [deckId, slideRef]) {
+    const target = await customSlide(ctx, deckId, slideRef, true);
+    const partIds = new Set(target.parts.map(part => part.id));
+    const added = target.elements.filter(element => !partIds.has(element.id));
+    const lines = [
+      `slide ${target.number}  ${shortId(target.slideId)}  custom${target.base ? ` on ${target.base.layout}` : ""}${target.spec.theme ? `  theme ${target.spec.theme}` : ""}${target.manual ? "  (manual: edited by hand; this is its last spec)" : ""}`,
+      ...(target.base ? [
+        "Template parts (change with element update; their text too):",
+        ...target.parts.map(part => partLine(part, target.elements.find(element => element.id === part.id))),
+        ...(added.length ? ["Added elements, bottom to top, above the template:"] : []),
+      ] : []),
+      ...added.map(elementLine),
+    ];
+    return { data: { number: target.number, id: target.slideId, manual: target.manual, theme: target.spec.theme ?? null, base: target.base?.layout ?? null, parts: target.parts, elements: target.elements }, text: lines.join("\n") };
+  },
+};
+
+const elementAdd: CommandDefinition = {
+  name: "element add", group: "Build and change",
+  usage: "element add <deck> <slide> <element> [--after <element> | --first] [--replace-manual]",
+  summary: "Add an element to a custom slide, on top or right above another element",
+  help: "<element> is one element spec ({ \"type\", \"slot\", … }), as inline JSON, a file path, or - for stdin. Give it an \"id\" if you will change it later.",
+  args: [{ name: "deck" }, { name: "slide" }, { name: "element" }],
+  options: {
+    after: { type: "string", description: "Element id to place it right above; the default is on top of everything" },
+    first: { type: "boolean", description: "Place it below every other element" },
+    ...replaceManualOption,
+  },
+  async run(ctx, [deckId, slideRef, source], options) {
+    if (options.after !== undefined && options.first) throw new CliError("INVALID_OPTION", "Give at most one of --after <element> or --first.", [], 2);
+    const element = await readSpec(ctx, source, "The element");
+    if (!isRecord(element)) throw new CliError("INVALID_ELEMENT", "An element is a JSON object such as { \"type\": \"text\", \"style\": \"body\", \"text\": \"…\", \"slot\": { … } }.", [], 2);
+    const target = await customSlide(ctx, deckId, slideRef, Boolean(options["replace-manual"]));
+    const elements = [...target.elements];
+    const at = options.first ? 0 : typeof options.after === "string" ? elementIndex(elements, options.after, target.number) + 1 : elements.length;
+    const id = typeof element.id === "string" ? element.id : customElementIds([...elements, {}]).at(-1)!;
+    elements.splice(at, 0, { ...element, id });
+    return saveElements(ctx, target, elements, `Added element ${id} to slide ${target.number}.`);
+  },
+};
+
+const elementUpdate: CommandDefinition = {
+  name: "element update", group: "Build and change",
+  usage: "element update <deck> <slide> <element> --patch <json> [--replace-manual]",
+  summary: "Change fields of one element of a custom slide, such as its text, slot, style or color",
+  help: "--patch takes inline JSON, or - for stdin. Fields you leave out stay; a partial \"slot\" changes only the numbers you give; null removes an optional field, such as \"color\".",
+  args: [{ name: "deck" }, { name: "slide" }, { name: "element" }],
+  options: { patch: { type: "string", description: "Element fields to change, as JSON" }, ...replaceManualOption },
+  async run(ctx, [deckId, slideRef, elementRef], options) {
+    if (options.patch === undefined) throw new CliError("INVALID_OPTION", "Give the fields to change with --patch '<json>'.", [], 2);
+    const patch = parseJson(options.patch === "-" ? await ctx.readInput("-") : String(options.patch), "--patch");
+    if (!isRecord(patch)) throw new CliError("INVALID_OPTION", "--patch must be a JSON object of element fields.", [], 2);
+    const target = await customSlide(ctx, deckId, slideRef, Boolean(options["replace-manual"]));
+    const part = target.parts.find(item => item.id === elementRef);
+    if (part && target.base) return updatePart(ctx, target, part, patch);
+    const index = elementIndex(target.elements, elementRef, target.number);
+    const current = target.elements[index];
+    const next: Record<string, unknown> = { ...current, ...patch };
+    if (isRecord(patch.slot) && isRecord(current.slot)) next.slot = { ...current.slot, ...patch.slot };
+    for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
+    if (typeof next.id !== "string") next.id = current.id;
+    const elements = target.elements.map((element, i) => i === index ? next as ElementSpec : element);
+    return saveElements(ctx, target, elements, `Updated element ${next.id} on slide ${target.number}.`);
+  },
+};
+
+// A template part's place and look are an element entry; its text stays in
+// the template's content, where the template's limits check it.
+async function updatePart(ctx: CliContextApi, target: Awaited<ReturnType<typeof customSlide>>, part: CliPart, patch: Record<string, unknown>) {
+  const texts = Object.keys(patch).filter(key => !PART_CHANGES.includes(key));
+  const allowed = part.kind === "text" ? ["text"] : part.kind === "group" ? part.itemFields : [];
+  const wrong = texts.filter(key => !allowed.includes(key));
+  if (wrong.length) {
+    const what = part.kind === "group" ? `its fields ${part.itemFields.join(", ")}` : part.kind === "text" ? "text" : "nothing else";
+    throw new CliError("INVALID_OPTION", `Part ${part.id} takes ${PART_CHANGES.join(", ")} and ${what}; not ${wrong.join(", ")}.`, [], 2);
+  }
+  const base: BaseSpec = { layout: target.base!.layout, content: structuredClone(target.base!.content) };
+  for (const key of texts) {
+    const value = patch[key];
+    if (part.kind === "text") {
+      if (value === null) delete base.content[part.field];
+      else base.content[part.field] = value;
+    } else {
+      const items = Array.isArray(base.content[part.field]) ? base.content[part.field] as unknown[] : [];
+      const item = isRecord(items[part.index!]) ? { ...items[part.index!] as Record<string, unknown> } : {};
+      if (value === null) delete item[key];
+      else item[key] = value;
+      items[part.index!] = item;
+      base.content[part.field] = items;
+    }
+  }
+  const elements = [...target.elements];
+  const at = elements.findIndex(element => element.id === part.id);
+  const current: Record<string, unknown> = at < 0 ? { id: part.id } : { ...elements[at] };
+  for (const key of PART_CHANGES) {
+    if (!(key in patch)) continue;
+    if (patch[key] === null) delete current[key];
+    else current[key] = key === "slot" && isRecord(patch.slot) && isRecord(current.slot) ? { ...current.slot, ...patch.slot } : patch[key];
+  }
+  const keep = Object.keys(current).length > 1;
+  if (at >= 0) {
+    if (keep) elements[at] = current as ElementSpec;
+    else elements.splice(at, 1);
+  } else if (keep) {
+    elements.unshift(current as ElementSpec);
+  }
+  return saveElements(ctx, target, elements, `Updated part ${part.id} on slide ${target.number}.`, base);
+}
+
+const elementMove: CommandDefinition = {
+  name: "element move", group: "Build and change",
+  usage: "element move <deck> <slide> <element> (--after <element> | --first) [--replace-manual]",
+  summary: "Change what sits on top: place an element right above another one, or below all",
+  args: [{ name: "deck" }, { name: "slide" }, { name: "element" }],
+  options: {
+    after: { type: "string", description: "Element id to place it right above" },
+    first: { type: "boolean", description: "Place it below every other element" },
+    ...replaceManualOption,
+  },
+  async run(ctx, [deckId, slideRef, elementRef], options) {
+    if ((options.after === undefined) === !options.first) throw new CliError("INVALID_OPTION", "Give exactly one of --after <element> or --first.", [], 2);
+    const target = await customSlide(ctx, deckId, slideRef, Boolean(options["replace-manual"]));
+    if ([elementRef, options.after].some(ref => target.parts.some(part => part.id === ref))) {
+      throw new CliError("TEMPLATE_PART", "Template parts keep the template's order, and added elements sit above them. Only added elements can be restacked.");
+    }
+    const elements = [...target.elements];
+    const [moved] = elements.splice(elementIndex(elements, elementRef, target.number), 1);
+    const at = options.first ? 0 : elementIndex(elements, String(options.after), target.number) + 1;
+    elements.splice(at, 0, moved);
+    return saveElements(ctx, target, elements, `Moved element ${moved.id} on slide ${target.number}; from bottom to top: ${elements.map(element => element.id).join(", ")}.`);
+  },
+};
+
+const elementDelete: CommandDefinition = {
+  name: "element delete", group: "Build and change",
+  usage: "element delete <deck> <slide> <element> [--replace-manual]",
+  summary: "Remove one element from a custom slide",
+  args: [{ name: "deck" }, { name: "slide" }, { name: "element" }],
+  options: { ...replaceManualOption },
+  async run(ctx, [deckId, slideRef, elementRef], options) {
+    const target = await customSlide(ctx, deckId, slideRef, Boolean(options["replace-manual"]));
+    const part = target.parts.find(item => item.id === elementRef);
+    if (part) {
+      const result = await updatePart(ctx, target, part, { hidden: true });
+      return { ...result, text: `Hid part ${part.id} of the template on slide ${target.number}. Show it again with \`element update … ${part.id} --patch '{"hidden":null}'\`.` };
+    }
+    const index = elementIndex(target.elements, elementRef, target.number);
+    if (target.elements.length === 1 && !target.base) throw new CliError("LAST_ELEMENT", `Element ${elementRef} is the only element on slide ${target.number}. Replace the slide with \`slide update --spec\`, or delete the slide once the user agreed.`);
+    const elements = target.elements.filter((_, i) => i !== index);
+    return saveElements(ctx, target, elements, `Removed element ${elementRef} from slide ${target.number}.`);
+  },
+};
+
 const open: CommandDefinition = {
   name: "open", group: "Build and change",
   usage: "open <deck>",
@@ -660,7 +1067,8 @@ const open: CommandDefinition = {
 };
 
 export const COMMANDS: readonly CommandDefinition[] = [
-  guide, layouts, layoutsShow, layoutsUsage, brand, decks, deckShow, slideShow,
+  guide, layouts, layoutsShow, layoutsUsage, brand, decks, deckShow, slideShow, slideRender, elementList,
   check,
-  deckCreate, deckSet, deckFinish, slideAdd, slideUpdate, slideMove, slideDuplicate, slideDelete, open,
+  deckCreate, deckSet, deckFinish, slideAdd, slideUpdate, slideMove, slideDuplicate, slideDetach, slideDelete,
+  elementAdd, elementUpdate, elementMove, elementDelete, open,
 ];

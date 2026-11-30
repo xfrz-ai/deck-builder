@@ -12,7 +12,7 @@ WKND Deck.app
    ├─ manifest.sig      tanda tangan Ed25519 dari manifest.json
    ├─ engine.cjs        electron/engine.ts: static server, deck service, AI bridge, jendela
    ├─ deck-mcp.mjs      server MCP deck_builder (dijalankan Claude Code atau Codex)
-   ├─ ai-bridge.mjs     chat "Create with AI", AI slide chat dan import dokumen
+   ├─ ai-bridge.mjs     chat "Create with AI" dan AI slide chat
    ├─ wknd-deck.mjs     CLI wknd-deck untuk agen "Claude Code · CLI" (dijalankan lewat shim di PATH agen)
    ├─ skills/wknd-deck/ skill agen CLI (SKILL.md)
    ├─ playbook.md
@@ -55,6 +55,7 @@ Kalau kunci rahasia hilang, app yang sudah terpasang tidak bisa menerima update 
 - **Tanda tangan app:** `.app` ditandatangani ad-hoc (gratis, cukup untuk Apple Silicon). Copy yang di-download dari internet sekali diblokir macOS: buka **System Settings → Privacy & Security → Open Anyway**. Dengan akun Apple Developer, bisa di-sign dan dinotarisasi.
 - **Port tetap 4790, 8790, 8787:** tutup `npm run deck-service` dan `npm run ai-bridge` sebelum membuka app.
 - **Log:** `~/Library/Logs/WKND Deck/main.log`.
+- **Render slide:** `wknd-deck slide render` memotret halaman `/render` lewat jendela Electron tersembunyi di proses utama ([electron/slide-renderer.ts](../electron/slide-renderer.ts)). Di checkout source, `npm run deck-service` memakai Chrome headless dan butuh `npm run dev` berjalan (`CHROME_PATH` kalau Chrome tidak di lokasi biasa).
 - **Terminal VS Code** menyetel `ELECTRON_RUN_AS_NODE=1`. `npm run desktop` sudah menanganinya. Kalau membuka `.app` dengan `open` dari terminal itu, pakai `env -u ELECTRON_RUN_AS_NODE open …`. Dari Finder tidak masalah.
 - **Ukuran:** bundle sekitar 36 MB zip, kebanyakan gambar (`assets/`). Optimasi berikutnya: aset dipisah supaya update kode cukup beberapa MB.
 
@@ -71,7 +72,7 @@ User memakai CLI dan login miliknya sendiri, tanpa API key. Di panel **Create wi
 - Status tiap agen: terpasang atau belum, versi, dan status login. Data ini dari `claude --version`, `claude auth status`, `codex --version` dan `codex login status`. Hasilnya disimpan 30 detik; tombol **Check again** mengecek ulang.
 - Switch on/off. Hanya satu agen yang aktif. Kalau dua-duanya dimatikan, AI mati dan chat dikunci. Agen yang belum terpasang atau belum login tidak bisa dinyalakan, dan kartunya menampilkan langkah yang perlu dilakukan.
 - Pilihan disimpan di `<data>/agent-settings.json`. Selama user belum memilih, yang dipakai adalah agen pertama yang siap, Claude Code dulu baru Codex. Ada agen ketiga, **Claude Code · CLI (beta)**, yang tampil paling atas dan menjadi default: Claude Code yang bekerja lewat CLI `wknd-deck` dan skill-nya, bukan lewat MCP. Di checkout source CLI dijalankan dari `scripts/wknd-deck.ts`; di app desktop dari `wknd-deck.mjs` di bundle (`WKND_DECK_CLI_BUNDLE`, lihat `scripts/wknd-deck-command.mjs`).
-- Agen aktif dipakai oleh semua fitur AI: chat Library, AI slide chat di editor, dan import dokumen.
+- Agen aktif dipakai oleh semua fitur AI: chat Library dan AI slide chat di editor.
 - Satu chat tetap memakai agen tempat chat itu dimulai. Kalau agennya diganti, chat baru dimulai.
 
 Batasan Codex (`scripts/agents.mjs`):

@@ -1,10 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { MAX_RENDER_SLIDES, renderPageUrl, RenderUnavailableError, type SlideRenderer } from "@/lib/deck-service/render-contract";
 import { DeckService, hash } from "./deck-service";
 import { DeckError, errorResult, type DeckSnapshot } from "./deck-document";
 import { idSchema, revisionSchema, saveSchema, createSchema, startWorkSchema, deleteSchema } from "./schemas";
 import { localUrl, type LocalConnection } from "./connection";
+import { getPresentationStyle } from "@/lib/layouts/template-styles";
 
 const MAX_BODY = 32 * 1024 * 1024;
 async function body(request: IncomingMessage) {
@@ -39,7 +41,7 @@ function toolSummary(document: DeckSnapshot, connection: LocalConnection) {
   };
 }
 
-export function createDeckHttpServer(service: DeckService, connection: LocalConnection) {
+export function createDeckHttpServer(service: DeckService, connection: LocalConnection, options: { renderer?: SlideRenderer } = {}) {
   const allowedOrigins = new Set([localUrl(connection.appUrl), localUrl(connection.url)]);
   const streams = new Set<ServerResponse>();
   const server = createServer(async (request, response) => {
@@ -135,12 +137,21 @@ export function createDeckHttpServer(service: DeckService, connection: LocalConn
           case "delete_slide": result = toolSummary(await service.removeSlide(args), connection); break;
           case "update_deck": result = toolSummary(await service.updateSettings(args), connection); break;
           case "list_layouts": {
-            const parsed = z.object({ category: z.string().optional(), layoutId: z.string().optional(), shape: z.string().optional() }).strict().parse(args);
-            result = { ok: true, ...service.layouts(parsed.category, parsed.layoutId, parsed.shape) }; break;
+            const parsed = z.object({ category: z.string().optional(), layoutId: z.string().optional(), shape: z.string().optional(), style: z.string().optional() }).strict().parse(args);
+            const catalog = service.layouts(parsed.category, parsed.layoutId, parsed.shape, parsed.style);
+            const recent = await service.recentLayoutUse();
+            result = {
+              ok: true,
+              ...catalog,
+              recentDecks: recent.decks,
+              layouts: catalog.layouts.map(layout => ({ ...layout, usedInRecentDecks: recent.uses[layout.id] ?? 0 })),
+            };
+            break;
           }
-          case "get_brand_styles":
-            z.object({}).strict().parse(args);
-            result = { ok: true, ...service.brand() }; break;
+          case "get_brand_styles": {
+            const parsed = z.object({ style: z.string().optional() }).strict().parse(args);
+            result = { ok: true, ...service.brand(parsed.style) }; break;
+          }
           case "create_deck": {
             const parsed = createSchema.parse(args);
             const ownerToken = createHmac("sha256", connection.token).update(`create:${parsed.requestId}`).digest("hex");
@@ -162,7 +173,7 @@ export function createDeckHttpServer(service: DeckService, connection: LocalConn
             const slides = document.presentation.slides.filter(s => !parsed.slideId || s.id === parsed.slideId);
             if (!slides.length) throw new DeckError("SLIDE_NOT_FOUND", "Slide not found.", 404);
             result = {
-              ...toolSummary(document, connection), defaults: document.defaults,
+              ...toolSummary(document, connection), defaults: document.defaults, style: getPresentationStyle(document.presentation),
               slides: slides.map(slide => ({
                 id: slide.id, background: slide.background, themeId: slide.themeId,
                 source: Object.hasOwn(document.sources, slide.id) ? document.sources[slide.id] : null,
@@ -176,6 +187,24 @@ export function createDeckHttpServer(service: DeckService, connection: LocalConn
             const document = await service.get(parsed.deckId);
             if (parsed.revision && document.revision !== parsed.revision) throw new DeckError("REVISION_CONFLICT", "This preview revision is no longer current. Get the latest deck.", 409, [], document.revision);
             result = { ...toolSummary(document, connection), screenshot: null, note: "Manual browser preview; text validation is estimated. Reload to see later revisions." }; break;
+          }
+          case "render_slides": {
+            const parsed = z.object({ deckId: idSchema, slideIds: z.array(idSchema).min(1).max(MAX_RENDER_SLIDES) }).strict().parse(args);
+            if (!options.renderer) throw new DeckError("RENDER_UNAVAILABLE", "This deck service can't render slides. Open the WKND Deck app, or run `npm run dev` and `npm run deck-service` with Chrome installed.", 503);
+            const document = await service.get(parsed.deckId);
+            const renders = [];
+            for (const slideId of parsed.slideIds) {
+              const index = document.presentation.slides.findIndex(slide => slide.id === slideId);
+              if (index < 0) throw new DeckError("SLIDE_NOT_FOUND", `Slide ${slideId} is not in this deck.`, 404);
+              try {
+                const png = await options.renderer.capture(renderPageUrl(connection, parsed.deckId, slideId));
+                renders.push({ slideId, number: index + 1, png: Buffer.from(png).toString("base64") });
+              } catch (error) {
+                const message = error instanceof Error ? error.message : "Rendering failed.";
+                throw error instanceof RenderUnavailableError ? new DeckError("RENDER_UNAVAILABLE", message, 503) : new DeckError("RENDER_FAILED", `Slide ${index + 1} could not be rendered: ${message}`, 502);
+              }
+            }
+            result = { ok: true, deckId: parsed.deckId, revision: document.revision, renders }; break;
           }
           default: throw new DeckError("TOOL_NOT_FOUND", "Unknown deck tool.", 404);
         }

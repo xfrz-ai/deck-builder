@@ -127,8 +127,9 @@ function claudeArgs(path, { sessionId, model }) {
   const common = ["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--permission-mode", "dontAsk", "--strict-mcp-config"];
   const specific = path === "A"
     ? ["--tools", "", "--mcp-config", JSON.stringify({ mcpServers: { deck_builder: deckMcpServer(ROOT, DATA_DIR) } }), "--allowedTools", "mcp__deck_builder"]
-    // Shell: only wknd-deck. Files: only the agent's own specs folder.
-    : ["--tools", "Bash,Skill,Write,Edit,Read", "--allowedTools", "Skill", "Bash(wknd-deck *)", "Write(./specs/**)", "Edit(./specs/**)", "Read(./specs/**)"];
+    // Shell: only wknd-deck. Files: the agent's own specs folder, and the
+    // slide pictures `wknd-deck slide render` saves.
+    : ["--tools", "Bash,Skill,Write,Edit,Read", "--allowedTools", "Skill", "Bash(wknd-deck *)", "Write(./specs/**)", "Edit(./specs/**)", "Read(./specs/**)", "Read(./renders/**)"];
   return [
     ...common, ...specific,
     "--append-system-prompt", PROMPTS[path],

@@ -83,7 +83,7 @@ Other deck types:
 
 ### Choose layouts by content
 
-The same arc does not mean the same layouts. Choose each slide's layout from what its content actually is, using the options below. **The options are not in order of preference, and none of them is the default.** Don't reuse an opening or a sequence from an example or an earlier deck: the layouts follow from this brief. When two options fit the content equally well, take the one that contrasts with the slides next to it, such as a photo layout after text layouts.
+The same arc does not mean the same layouts. Choose each slide's layout from what its content actually is, using the options below. **The options are not in order of preference, and none of them is the default.** Don't reuse an opening or a sequence from an example or an earlier deck: the layouts follow from this brief. When two options fit the content equally well, take the one that contrasts with the slides next to it, such as a photo layout after text layouts. If that still leaves both, take the one used in fewer recent decks: the layout list counts how many of the last 10 decks use each one, so decks for different clients don't all look alike.
 
 **Opening**
 
@@ -106,13 +106,14 @@ The same arc does not mean the same layouts. Choose each slide's layout from wha
 - four effects that need a sentence or two each → `wknd-bento-grid`
 - the cost of doing nothing in two or three points, with a quote if you have one → `wknd-full-text`
 - one bold claim on its own → `wknd-full-text-statement`, without columns
+- a change shown as before and after, with a number on each side or none → `wknd-before-after`
 
 **Solution or approach**
 
-- three services or pillars, each with detail and bullets → `wknd-bento-columns`
-- three short principles for how we will work → `wknd-image-approach`
+- two or three services or pillars, each with detail and bullets → `wknd-bento-columns`
+- two or three short principles for how we will work → `wknd-image-approach`
 - four features or benefits, with a call to action → `wknd-bento-grid`
-- four creative directions, moods or concepts → `wknd-image-moods`
+- two to four creative directions, moods or concepts → `wknd-image-moods`
 - references, materials or visual inspiration → `wknd-image-materials`
 
 **Proof**
@@ -120,6 +121,8 @@ The same arc does not mean the same layouts. Choose each slide's layout from wha
 - two case studies, or two options side by side → `wknd-image-two-studies`
 - one case or story told with a single photo → `wknd-image-text-photo` or `wknd-image-photo-text`
 - results as numbers → `wknd-stats`
+- a client or user in their own words, with their name → `wknd-testimonial`, only with a quote the user gave you
+- how the client's work changed, before and after → `wknd-before-after`
 
 **Plan**
 
@@ -138,7 +141,8 @@ The same arc does not mean the same layouts. Choose each slide's layout from wha
 **Next step**
 
 - packages or prices to choose from → `wknd-table-packages`
-- three next steps for the client, such as the ask in a pitch → `wknd-questions`
+- the fee for this proposal, its line items and payment terms → `wknd-investment`
+- two or three next steps for the client, such as the ask in a pitch → `wknd-questions`
 - contact details → `wknd-thank-you`
 
 **Section dividers:** `wknd-agenda-spotlight` (shows where we are in the agenda) or `wknd-image-chapter` (a photo and a short text). See the rules below.
@@ -161,7 +165,9 @@ All four covers hold the client or project name. Choose in this order:
 - **Vary layouts:** never the same layout on two slides in a row, and any layout at most three times.
 - **Fixed item counts:** when content doesn't match a layout's count, merge items, split them over two slides or choose another layout. Never pad with filler items.
 - **Big numbers** go on `wknd-stats`, two to four per slide. A number without a real source is a placeholder such as `[X]%`.
-- **No layout for** charts, quote-only slides, logo walls or testimonials.
+- **Quotes and testimonials** go on `wknd-testimonial`, and only when the user gave you the words and the name. Never write one yourself, not even as an example.
+- **Prices** go on `wknd-investment` (one offer) or `wknd-table-packages` (options to choose from). Without real amounts, write `Rp [TBD]`.
+- **No layout for** charts or logo walls.
 - **When the user asks for a look** ("two columns", "text and a photo", "big numbers"), take a layout with that shape. If none has it, say which layout comes closest instead of silently using another look.
 - **Length:** about 10 slides for a pitch and 12–20 for a full proposal, unless the user says otherwise. The maximum is 60.
 

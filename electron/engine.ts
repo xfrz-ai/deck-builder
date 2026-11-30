@@ -13,6 +13,7 @@ import { BrowserWindow, shell } from "electron";
 
 import { PortInUseError, type EngineContext, type EngineHandle } from "./engine-api";
 import { startAiBridge, startDeckService, type RunningService } from "./services";
+import { createElectronRenderer } from "./slide-renderer";
 import { fixPath } from "./shell-path";
 import { startStaticServer } from "./static-server";
 
@@ -62,7 +63,8 @@ export async function start(context: EngineContext): Promise<EngineHandle> {
     const site = await startStaticServer(join(context.bundleDir, "web"), APP_PORT);
     services.push({ stop: () => new Promise<void>((resolve) => site.close(() => resolve())) });
 
-    const deckService = await startDeckService({ dataDir: context.dataDir, port: DECK_SERVICE_PORT, appUrl: APP_ORIGIN });
+    // `wknd-deck slide render` pictures come from a hidden window.
+    const deckService = await startDeckService({ dataDir: context.dataDir, port: DECK_SERVICE_PORT, appUrl: APP_ORIGIN, renderer: createElectronRenderer() });
     services.push(deckService);
 
     services.push(startAiBridge({

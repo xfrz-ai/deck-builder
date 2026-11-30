@@ -63,6 +63,12 @@ import {
   ZOOM_STEP,
 } from "@/lib/canvas/zoom";
 import { createDefaultPresentation } from "@/lib/presentation/default-presentation";
+import {
+  adoptJournalRunningTitle,
+  createJournalBlankSlide,
+  syncJournalFrame,
+} from "@/lib/layouts/journal-frame";
+import { getLayoutStyle, getPresentationStyle } from "@/lib/layouts/template-styles";
 import { isPresentation } from "@/lib/presentation/validation";
 import {
   createDebouncedLocalStorage,
@@ -82,6 +88,7 @@ import { duplicateElementWithNewId } from "@/lib/elements/duplicate-element";
 import { applyDarkModeToElement } from "@/lib/slides/dark-mode";
 import {
   createSlideFromLayout,
+  SLIDE_LAYOUTS,
   type SlideLayoutId,
 } from "@/lib/layouts/layout-registry";
 import type {
@@ -240,7 +247,13 @@ function applySlideElementUpdates(slide: Slide, updates: readonly ElementUpdate[
     const value = updateMap.get(element.id);
     if (!value || element.textBlockId || element.agendaId || element.teamId || element.timelineId || element.tableId) return element;
     if (!Object.entries(value).some(([key, value]) => element[key as keyof SlideElement] !== value)) return element;
-    changed = true; return { ...element, ...value } as SlideElement;
+    changed = true;
+    const updated = { ...element, ...value } as SlideElement;
+    // A Journal kicker square or answer line recolored by hand keeps its
+    // color instead of following its journal's accent.
+    const slot = element.journalSlot;
+    if (((slot === "accent-mark" || slot === "focus-marker") && "fill" in value) || ((slot === "accent-text" || slot === "answer-line") && "color" in value) || (slot === "focus-card" && "src" in value)) delete updated.journalSlot;
+    return updated;
   });
   return changed ? { ...next, elements } : next;
 }
@@ -275,6 +288,14 @@ function withDocumentHistory(
   });
   if (didReconcile) {
     changes = { ...changes, presentation: { ...changes.presentation, slides } };
+  }
+  // Journal page numbers and labels follow every change to the slides.
+  const changed = changes.presentation;
+  if (changed && getPresentationStyle(changed) === "wknd-journal") {
+    const synced = syncJournalFrame(changed.slides);
+    if (synced !== changed.slides) {
+      changes = { ...changes, presentation: { ...changed, slides: synced } };
+    }
   }
 
   const undoStack = [
@@ -746,7 +767,10 @@ export function createEditorStore(
           }),
         addSlide: () =>
           set((state) => {
-            const slide = createSlide();
+            const slide =
+              getPresentationStyle(state.presentation) === "wknd-journal"
+                ? adoptJournalRunningTitle(createJournalBlankSlide(), state.presentation.slides)
+                : createSlide();
             const activeIndex = state.presentation.slides.findIndex(
               (item) => item.id === state.activeSlideId,
             );
@@ -769,9 +793,12 @@ export function createEditorStore(
           set((state) => {
             const first = presentation.slides[0];
             if (!first) return state;
+            if (mode === "append" && getPresentationStyle(presentation) !== getPresentationStyle(state.presentation)) {
+              return state;
+            }
             return withDocumentHistory(state, {
               presentation: mode === "replace"
-                ? { ...state.presentation, title: presentation.title, slides: presentation.slides }
+                ? { ...state.presentation, title: presentation.title, style: presentation.style, slides: presentation.slides }
                 : { ...state.presentation, slides: [...state.presentation.slides, ...presentation.slides] },
               activeSlideId: first.id,
               agendaEditor: null,
@@ -784,11 +811,19 @@ export function createEditorStore(
           }),
         addLayoutSlide: (layoutId) =>
           set((state) => {
-            const slide = createSlideFromLayout(layoutId);
-
-            if (!slide) {
+            // Slides of two template sets never share a deck.
+            const layout = SLIDE_LAYOUTS.find((item) => item.id === layoutId);
+            if (layout && getLayoutStyle(layout) !== getPresentationStyle(state.presentation)) {
               return state;
             }
+
+            const created = createSlideFromLayout(layoutId);
+
+            if (!created) {
+              return state;
+            }
+
+            const slide = adoptJournalRunningTitle(created, state.presentation.slides);
 
             const activeIndex = state.presentation.slides.findIndex(
               (item) => item.id === state.activeSlideId,

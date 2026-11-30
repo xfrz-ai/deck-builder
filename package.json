@@ -26,7 +26,8 @@
     "desktop:build": "tsx scripts/build-desktop.ts",
     "desktop:package": "tsx scripts/build-desktop.ts && tsx scripts/package-desktop.ts",
     "desktop:release-bundle": "tsx scripts/release-desktop-bundle.ts",
-    "test:desktop": "tsx --test tests/desktop-bundles.test.ts"
+    "test:desktop": "tsx --test tests/desktop-bundles.test.ts",
+    "test:import": "tsx --test tests/pptx-import.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -55,6 +56,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@xmldom/xmldom": "^0.8.15",
     "electron": "45.2.3",
     "electron-builder": "26.18.1",
     "esbuild": "0.28.2",

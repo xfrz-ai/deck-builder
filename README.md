@@ -8,7 +8,7 @@ A browser-based editor for Weekend (WKND) presentations. Pick a slide layout, ed
 - [Desktop app](docs/desktop-app.md): the builder, deck service and AI chat in one Electron app (`npm run desktop`)
 - [Using the editor](#using-the-editor)
 - [Run it locally](#run-it-locally)
-- [Local AI features](#local-ai-features): the live Deck Agent, Ask AI and document import
+- [Local AI features](#local-ai-features): the live Deck Agent and Ask AI
 - [Development](#development) and [Deploy](#deploy)
 
 ## Make a deck with your AI agent
@@ -26,7 +26,7 @@ If your agent can't open links, download [DECK-GUIDE.md](DECK-GUIDE.md) and atta
 
 **2. Talk it through.** The agent asks a few questions about the brief and proposes a storyline, one line per slide. Once you approve it, the agent writes the whole deck as a JSON *deck spec*.
 
-**3. Import the JSON.** Open the [app](https://deck-builder.xfrz-ai.workers.dev), click **Import**, choose the **Deck spec (JSON)** tab and paste the JSON (or **Upload .json**). Check the preview, then click **Create presentation**.
+**3. Import the JSON.** Open the [app](https://deck-builder.xfrz-ai.workers.dev), click **Import** and paste the JSON (or **Upload .pptx or .json**). Check the preview, then click **Create presentation**.
 
 **4. Finish in the editor.** Swap the placeholder photos, fill in placeholders such as `[Nama Klien]`, then click **Present** or **Export** (PowerPoint).
 
@@ -44,6 +44,7 @@ Good to know:
 - **Themes:** Blue, Cream, Black, Yellow and Orange, per slide or for the whole deck. Themes recolor elements reversibly.
 - **Present:** the **Present** button in the right panel starts presentation mode.
 - **Export:** **Export** in the top bar downloads the whole deck as a `.pptx`.
+- **Import:** **Import** brings in a PowerPoint file (`.pptx`) as it is: every slide keeps its layout, and each text, shape and picture becomes an element you can edit. Fonts the builder doesn't have are replaced by the closest one; charts, SmartArt and gradients are left out or simplified, and the import lists what changed per slide. Import also takes a deck spec or a downloaded draft (JSON). No AI is involved.
 - **Autosave:** decks are saved in the browser (IndexedDB), with undo and redo.
 
 ### Keyboard shortcuts
@@ -83,13 +84,14 @@ Open <http://localhost:3000> to see the presentation Library.
 | `npm run lint` | Run ESLint |
 | `npm run preview` | Build, then serve `./out` locally with `wrangler dev` |
 | `npm run deploy` | Build and deploy to Cloudflare Workers |
-| `npm run ai-bridge` | Start the local AI bridge for Ask AI, document import and Create with AI |
+| `npm run ai-bridge` | Start the local AI bridge for Ask AI and Create with AI |
 | `npm run deck-service` | Start the local deck service that the Deck Agent writes to |
 | `npm run deck-agent` | Open the Library and start Codex with the deck tools |
 | `npm run deck-agent:claude` | Same, with Claude Code |
 | `npm run deck-agent:desktop-config -- --write` | Add the deck tools to Claude Desktop (backs up its config first) |
 | `npm run test:deck-agent` | Test the deck service, MCP server, live updates and agent jobs |
 | `npm run test:deck-agent:e2e -- --library` | Test Library discovery and live building in an isolated Chrome |
+| `npm run test:import` | Test the PowerPoint import |
 
 ## Local AI features
 
@@ -132,17 +134,6 @@ Notes:
 - The chat only appears in `npm run dev`, or when `NEXT_PUBLIC_AI_BRIDGE_URL` is set.
 - Choose the model with `AI_BRIDGE_MODEL=sonnet npm run ai-bridge` and the port with `AI_BRIDGE_PORT`.
 - **Restart the bridge after editing `scripts/ai-bridge.mjs`.** An old bridge answers `Not found.`
-
-### Import from Markdown or PowerPoint
-
-**Import → Document (MD, PPTX)** turns a `.md` or `.pptx` file into WKND slides. It uses the same bridge, so run `npm run ai-bridge` next to `npm run dev`.
-
-1. The browser reads the file. PowerPoint slides are read as text with font sizes, tables and speaker notes. Pictures and charts are not imported.
-2. Claude picks a WKND layout for each slide and fills its fields.
-3. The builder checks the result, and Claude fixes what doesn't fit, for up to two rounds.
-4. You review the preview and Claude's notes, then import.
-
-Choose **Keep content** to keep the slides, order and wording (only text that doesn't fit is shortened), or **Rewrite & condense** to let Claude restructure the story into about 12–20 slides.
 
 ## Development
 
