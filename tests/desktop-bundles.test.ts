@@ -149,7 +149,7 @@ test("the bundled wknd-deck CLI runs through the agent's shim and reads the bund
   const { createDeckHttpServer } = await import("../lib/deck-service/http-server");
   const { DeckService } = await import("../lib/deck-service/deck-service");
   const { FileRepository, atomicWrite } = await import("../lib/deck-service/file-repository");
-  const { wkndDeckCommand, wkndDeckShim } = await import("../scripts/wknd-deck-command.mjs");
+  const { wkndDeckCmdShim, wkndDeckCommand, wkndDeckShim } = await import("../scripts/wknd-deck-command.mjs");
 
   const dir = await tempDir(t);
   // A bundle folder with a space, like "WKND Deck.app".
@@ -191,8 +191,16 @@ test("the bundled wknd-deck CLI runs through the agent's shim and reads the bund
   await mkdir(join(dir, "bin"));
   await writeFile(shim, wkndDeckShim(cli, dataDir), { mode: 0o755 });
 
-  const run = (args: string[]) => new Promise<{ code: number; out: string; err: string }>((done) => {
-    execFile(shim, args, { env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" }, encoding: "utf8" }, (error, out, err) => done({ code: error ? Number(error.code ?? 1) : 0, out, err }));
+  // On Windows, Claude Code runs the shim in Git Bash, as here; Codex runs
+  // wknd-deck.cmd, checked below.
+  const windows = process.platform === "win32";
+  const gitBash = join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe");
+  const env = { ...(windows ? process.env : { PATH: process.env.PATH ?? "" }), NODE_ENV: "test" } as NodeJS.ProcessEnv;
+  const done = (resolveRun: (value: { code: number; out: string; err: string }) => void) =>
+    (error: (Error & { code?: unknown }) | null, out: string, err: string) => resolveRun({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, out, err });
+  const run = (args: string[]) => new Promise<{ code: number; out: string; err: string }>((resolveRun) => {
+    if (windows) execFile(gitBash, [shim.replaceAll("\\", "/"), ...args], { env, encoding: "utf8" }, done(resolveRun));
+    else execFile(shim, args, { env, encoding: "utf8" }, done(resolveRun));
   });
   const layouts = await run(["layouts", "--shape", "numbers"]);
   assert.equal(layouts.code, 0, layouts.err);
@@ -204,6 +212,16 @@ test("the bundled wknd-deck CLI runs through the agent's shim and reads the bund
   const created = await run(["deck", "create", JSON.stringify({ version: 1, title: "Desktop CLI", slides: [{ layout: "wknd-cover-brand", content: { title: "Desktop" } }] })]);
   assert.equal(created.code, 0, created.err);
   assert.match(created.out, /Created deck-/);
+
+  if (windows) {
+    const cmdShim = `${shim}.cmd`;
+    await writeFile(cmdShim, wkndDeckCmdShim(cli, dataDir));
+    const viaCmd = await new Promise<{ code: number; out: string; err: string }>((resolveRun) => {
+      execFile("cmd.exe", ["/d", "/s", "/c", `"${cmdShim}" layouts --shape numbers`], { env, encoding: "utf8", windowsVerbatimArguments: true }, done(resolveRun));
+    });
+    assert.equal(viaCmd.code, 0, viaCmd.err);
+    assert.match(viaCmd.out, /wknd-stats/);
+  }
 
   // Without a bundled CLI or source there is no CLI agent.
   delete process.env.WKND_DECK_CLI_BUNDLE;
