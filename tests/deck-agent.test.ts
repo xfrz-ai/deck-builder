@@ -235,7 +235,8 @@ test("stable identity, one-slide updates, insert position, and persistent idempo
   // A lost old Save acknowledgement must not advance a browser to a newer revision
   // while falsely marking its old draft as current.
   await assert.rejects(restarted.update(args), isCode("REQUEST_ALREADY_APPLIED"));
-  assert.equal((await stat(join(directory, "decks", `${deckId}.json`))).mode & 0o777, 0o600);
+  // Windows has no Unix file modes.
+  if (process.platform !== "win32") assert.equal((await stat(join(directory, "decks", `${deckId}.json`))).mode & 0o777, 0o600);
   assert.equal((await readdir(join(directory, "decks"))).filter(name => name.endsWith(".tmp")).length, 0);
 });
 

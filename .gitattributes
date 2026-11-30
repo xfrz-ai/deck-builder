@@ -1,0 +1,4 @@
+# Text files keep LF line endings in every checkout, Windows included: the
+# guides and skill are parsed line by line, and the desktop bundle built on
+# Windows must match the one built on macOS.
+* text=auto eol=lf
