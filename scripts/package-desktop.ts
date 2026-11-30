@@ -14,6 +14,7 @@
 // ("More info" → "Run anyway") until it is signed with a code signing
 // certificate.
 
+import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Arch, build, Platform } from "electron-builder";
@@ -50,8 +51,9 @@ async function main() {
       appId: "com.weekendinc.wknd-deck",
       productName: "WKND Deck",
       electronVersion: rootPackage.devDependencies.electron,
-      // Reuse the installed Electron instead of downloading it again.
-      electronDist: join(root, "node_modules/electron/dist"),
+      // Reuse the installed Electron instead of downloading it again; where
+      // npm left none (as on CI), electron-builder downloads the same version.
+      ...(existsSync(join(root, "node_modules/electron/dist")) ? { electronDist: join(root, "node_modules/electron/dist") } : {}),
       directories: { output: appDir },
       files: ["shell.cjs", "package.json"],
       extraResources: [{ from: join(outDir, "bundle"), to: "bundle" }],
