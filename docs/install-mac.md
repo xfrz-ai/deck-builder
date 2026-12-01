@@ -4,7 +4,7 @@ Panduan memasang dan memakai app WKND Deck di Mac dengan **Apple Silicon** (M1, 
 
 ## 1. Pasang app
 
-1. Download **`WKND.Deck-0.1.0-arm64.dmg`** dari <https://github.com/xfrz-ai/deck-builder/releases/tag/v0.1.0>. Ini satu-satunya file app untuk Mac; versi terbaru datang sendiri sebagai update (langkah 4).
+1. Buka halaman rilis terbaru: <https://github.com/xfrz-ai/deck-builder/releases/latest>, lalu di bagian **Assets** download file **`WKND.Deck-<versi>-arm64.dmg`**. Ini satu-satunya file app untuk Mac; versi terbaru datang sendiri sebagai update (langkah 4).
 2. Buka file `.dmg`, lalu seret **WKND Deck** ke folder **Applications**.
 3. Buka WKND Deck dari Applications. Karena app belum di-sign Apple, macOS memblokirnya saat pertama kali dibuka:
    - buka **System Settings → Privacy & Security**;
