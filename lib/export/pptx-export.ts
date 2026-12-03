@@ -23,6 +23,11 @@ interface PowerPointBox {
   y: number;
 }
 
+export interface PptxExportOptions {
+  // Only these slides, in deck order. The whole deck when left out.
+  slideIds?: readonly string[];
+}
+
 export interface PptxExportResult {
   fileName: string;
   missingImageCount: number;
@@ -80,7 +85,7 @@ function getPowerPointBox(element: BaseElement): PowerPointBox {
   };
 }
 
-function sanitizeFileName(title: string) {
+function sanitizeTitle(title: string) {
   const normalized = title
     .normalize("NFKC")
     .replace(/[<>:"/\\|?*\u0000-\u001F]/g, " ")
@@ -90,7 +95,22 @@ function sanitizeFileName(title: string) {
     .slice(0, 80);
   const withoutExtension = normalized.replace(/\.pptx$/i, "").trim();
 
-  return `${withoutExtension || "Untitled Presentation"}.pptx`;
+  return withoutExtension || "Untitled Presentation";
+}
+
+// "Deck.pptx" for the whole deck, "Deck - Slide 3.pptx" for one slide.
+function getExportFileName(title: string, slideNumbers?: number[]) {
+  const base = sanitizeTitle(title);
+
+  if (!slideNumbers) {
+    return `${base}.pptx`;
+  }
+
+  const label =
+    slideNumbers.length === 1
+      ? `Slide ${slideNumbers[0]}`
+      : `${slideNumbers.length} slides`;
+  return `${base} - ${label}.pptx`;
 }
 
 function blobToDataUrl(blob: Blob) {
@@ -394,9 +414,20 @@ async function addImageElement(
   }
 }
 
-export async function exportPresentationToPptx(
+// Builds the .pptx without saving it, so it can also be checked in tests.
+export async function buildPresentationPptx(
   presentation: Presentation,
-): Promise<PptxExportResult> {
+  { slideIds }: PptxExportOptions = {},
+) {
+  const wanted = slideIds ? new Set(slideIds) : null;
+  const slides = presentation.slides
+    .map((slide, index) => ({ number: index + 1, slide }))
+    .filter(({ slide }) => !wanted || wanted.has(slide.id));
+
+  if (slides.length === 0) {
+    throw new Error("There are no slides to export.");
+  }
+
   const { default: PptxGenJSConstructor } = await import("pptxgenjs");
   const pptx = new PptxGenJSConstructor();
   const resolveImageData = createImageDataResolver();
@@ -412,7 +443,7 @@ export async function exportPresentationToPptx(
     headFontFace: "Plus Jakarta Sans",
   };
 
-  for (const sourceSlide of presentation.slides) {
+  for (const { slide: sourceSlide } of slides) {
     const slide = pptx.addSlide();
     slide.background = { color: toHexColor(sourceSlide.background, "FFFFFF") };
 
@@ -444,7 +475,23 @@ export async function exportPresentationToPptx(
     }
   }
 
-  const fileName = sanitizeFileName(presentation.title);
+  const fileName = getExportFileName(
+    presentation.title,
+    wanted ? slides.map(({ number }) => number) : undefined,
+  );
+
+  return { fileName, missingImageCount, pptx };
+}
+
+// Downloads the deck, or only the given slides, as a .pptx.
+export async function exportPresentationToPptx(
+  presentation: Presentation,
+  options: PptxExportOptions = {},
+): Promise<PptxExportResult> {
+  const { fileName, missingImageCount, pptx } = await buildPresentationPptx(
+    presentation,
+    options,
+  );
   await pptx.writeFile({ compression: true, fileName });
 
   return { fileName, missingImageCount };

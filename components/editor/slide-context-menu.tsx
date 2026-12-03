@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Trash2 } from "lucide-react";
+import { Copy, Download, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 
 import {
@@ -16,6 +16,7 @@ interface SlideContextMenuProps {
   children: ReactElement;
   onDelete: () => void;
   onDuplicate: () => void;
+  onExport: () => void;
 }
 
 export function SlideContextMenu({
@@ -23,6 +24,7 @@ export function SlideContextMenu({
   children,
   onDelete,
   onDuplicate,
+  onExport,
 }: SlideContextMenuProps) {
   return (
     <ContextMenu>
@@ -31,6 +33,10 @@ export function SlideContextMenu({
         <ContextMenuItem onSelect={onDuplicate}>
           <Copy className="size-3.5" strokeWidth={1.8} />
           Duplicate slide
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={onExport}>
+          <Download className="size-3.5" strokeWidth={1.8} />
+          Export slide (.pptx)
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem

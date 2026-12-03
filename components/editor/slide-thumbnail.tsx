@@ -6,8 +6,9 @@ import { memo } from "react";
 
 import { ClientSlideRenderer } from "@/components/editor/client-slide-renderer";
 import { SlideContextMenu } from "@/components/editor/slide-context-menu";
+import { runPptxExport } from "@/lib/export/run-pptx-export";
 import { cn } from "@/lib/utils";
-import { useEditorStore } from "@/store/editor-store";
+import { useEditorStore, useEditorStoreApi } from "@/store/editor-store";
 import type { Slide } from "@/types/presentation";
 
 const THUMBNAIL_RENDER_WIDTH = 176;
@@ -32,6 +33,7 @@ export const SlideThumbnail = memo(function SlideThumbnail({
   const selectSlide = useEditorStore((state) => state.selectSlide);
   const duplicateSlide = useEditorStore((state) => state.duplicateSlide);
   const deleteSlide = useEditorStore((state) => state.deleteSlide);
+  const storeApi = useEditorStoreApi();
   const {
     attributes,
     isDragging,
@@ -58,6 +60,9 @@ export const SlideThumbnail = memo(function SlideThumbnail({
         canDelete={slideCount > 1}
         onDelete={() => deleteSlide(slide.id)}
         onDuplicate={() => duplicateSlide(slide.id)}
+        onExport={() =>
+          void runPptxExport(storeApi.getState().presentation, [slide.id])
+        }
       >
         <div
           className={cn(
