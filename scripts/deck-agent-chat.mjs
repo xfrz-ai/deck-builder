@@ -20,7 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { activeAgent, AgentError, AGENTS, agentEnv, codexArgs, getAgentState, isAgentId, NO_AGENT_MESSAGE, setActiveAgent } from "./agents.mjs";
+import { activeAgent, AgentError, AGENTS, agentEnv, agentModel, codexArgs, getAgentState, isAgentId, NO_AGENT_MESSAGE, setActiveAgent, setAgentModel } from "./agents.mjs";
 import { deckMcpServer } from "./deck-mcp-config.mjs";
 import { wkndDeckCmdShim, wkndDeckCommand, wkndDeckShim, wkndDeckSkillDir } from "./wknd-deck-command.mjs";
 
@@ -184,7 +184,7 @@ function parseJson(text) {
 }
 
 // Claude Code: `claude -p` with stream-json events, resumed by session id.
-function claudeTurn(chat) {
+function claudeTurn(chat, model) {
   const cli = chat.agent === "claude-cli";
   const args = cli
     ? [
@@ -209,7 +209,7 @@ function claudeTurn(chat) {
       "--allowedTools", "mcp__deck_builder",
       "--append-system-prompt", SYSTEM_PROMPT,
     ];
-  if (process.env.AI_BRIDGE_MODEL) args.push("--model", process.env.AI_BRIDGE_MODEL);
+  if (model) args.push("--model", model);
   if (chat.sessionId) args.push("--resume", chat.sessionId);
   const toolNames = new Map();
 
@@ -240,8 +240,8 @@ function claudeTurn(chat) {
 }
 
 // Codex: `codex exec --json`, continued with `codex exec resume <thread>`.
-function codexTurn(chat) {
-  const options = codexArgs({ instructions: SYSTEM_PROMPT, mcpServer: deckMcpServer(ROOT, DATA_DIR) });
+function codexTurn(chat, model) {
+  const options = codexArgs({ instructions: SYSTEM_PROMPT, mcpServer: deckMcpServer(ROOT, DATA_DIR), model });
   const args = chat.sessionId ? ["exec", "resume", ...options, chat.sessionId, "-"] : ["exec", ...options, "-"];
   // Codex numbers items per turn, so ids get the turn as prefix.
   const prefix = `${chat.turns}:`;
@@ -297,8 +297,9 @@ function toolResult(chat, id, name, succeeded, text) {
  * @param {Chat} chat
  * @param {string} message
  * @param {EditorContext | null} editor
+ * @param {string | null} model The agent's model; null for its own default.
  */
-function startTurn(chat, message, editor = null) {
+function startTurn(chat, message, editor = null, model = null) {
   chat.stopped = false;
   chat.turns += 1;
   // The transcript shows what the user typed; the agent also gets the context.
@@ -308,8 +309,8 @@ function startTurn(chat, message, editor = null) {
     : message;
 
   const agent = AGENTS[chat.agent];
-  const { args, handle } = chat.agent === "codex" ? codexTurn(chat) : claudeTurn(chat);
-  console.log(`→ [deck-agent:${chat.agent}] ${message.slice(0, 80).replace(/\s+/g, " ")}`);
+  const { args, handle } = chat.agent === "codex" ? codexTurn(chat, model) : claudeTurn(chat, model);
+  console.log(`→ [deck-agent:${chat.agent}${model ? `/${model}` : ""}] ${message.slice(0, 80).replace(/\s+/g, " ")}`);
   const { cwd, env } = chat.agent === "claude-cli" ? cliWorkspace(chat) : { cwd: WORK_DIR, env: agentEnv() };
   const child = spawnCommand(agent.command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   chat.child = child;
@@ -370,7 +371,8 @@ export async function handleDeckAgentRequest(request, response, readBody) {
     return true;
   }
 
-  // Which agents are installed and logged in, and which one is active.
+  // Which agents are installed and logged in, which one is active, and the
+  // model of each. POST takes { active } or { agent, model }.
   if (resource === "agents" && !chatId) {
     if (request.method === "GET") {
       json(response, 200, await getAgentState({ refresh: url.searchParams.get("refresh") === "1" }));
@@ -384,12 +386,17 @@ export async function handleDeckAgentRequest(request, response, readBody) {
         json(response, 400, { error: "Request body must be JSON." });
         return true;
       }
-      if (payload?.active !== null && !isAgentId(payload?.active)) {
+      const modelChange = payload !== null && typeof payload === "object" && Object.hasOwn(payload, "model");
+      if (modelChange && (!isAgentId(payload.agent) || (payload.model !== null && typeof payload.model !== "string"))) {
+        json(response, 400, { error: "agent must be an AI agent and model a model id or null." });
+        return true;
+      }
+      if (!modelChange && payload?.active !== null && !isAgentId(payload?.active)) {
         json(response, 400, { error: "active must be \"claude\", \"codex\" or null." });
         return true;
       }
       try {
-        json(response, 200, await setActiveAgent(payload.active));
+        json(response, 200, modelChange ? await setAgentModel(payload.agent, payload.model) : await setActiveAgent(payload.active));
       } catch (error) {
         if (!(error instanceof AgentError)) throw error;
         json(response, 409, { error: error.message, code: error.code });
@@ -421,6 +428,8 @@ export async function handleDeckAgentRequest(request, response, readBody) {
       json(response, 409, { error: NO_AGENT_MESSAGE, code: "NO_AGENT" });
       return true;
     }
+    // Read before the chat checks below, so nothing awaits between them and the turn's start.
+    const model = await agentModel(agent);
     // Editor chats revise the open deck through the CLI and its skill.
     if (editor && agent !== "claude-cli") {
       json(response, 409, { error: `The editor's AI chat on any slide needs ${AGENTS["claude-cli"]?.name ?? "Claude Code · CLI"}. Turn it on in the Library's Create with AI panel.`, code: "AGENT_CHANGED" });
@@ -446,7 +455,7 @@ export async function handleDeckAgentRequest(request, response, readBody) {
         return true;
       }
     } else chat = createChat(agent, editor?.deckId ?? null);
-    startTurn(chat, message, editor);
+    startTurn(chat, message, editor, model);
     json(response, 200, { chatId: chat.id, agent: chat.agent });
     return true;
   }

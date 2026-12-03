@@ -42,7 +42,7 @@ npm run dev            # Terminal 2
 npm run ai-bridge      # Terminal 3
 ```
 
-Panel chat menjalankan Claude Code headless lewat AI bridge, dengan **hanya** tool `deck_builder` (tanpa akses file, shell, atau web) dan playbook yang sama dengan agen CLI. Library otomatis terhubung ke deck-service saat panel dibuka. Begitu cover tersimpan, kartu deck muncul dan chat menampilkan tombol **Open deck**. Proses build tetap berjalan meski kamu pindah ke editor. Saat kembali ke home, percakapan dimuat ulang dari bridge. Chat tersimpan di memori bridge dan hilang kalau bridge di-restart. Set `AI_BRIDGE_MODEL` untuk memilih model.
+Panel chat menjalankan Claude Code headless lewat AI bridge, dengan **hanya** tool `deck_builder` (tanpa akses file, shell, atau web) dan playbook yang sama dengan agen CLI. Library otomatis terhubung ke deck-service saat panel dibuka. Begitu cover tersimpan, kartu deck muncul dan chat menampilkan tombol **Open deck**. Proses build tetap berjalan meski kamu pindah ke editor. Saat kembali ke home, percakapan dimuat ulang dari bridge. Chat tersimpan di memori bridge dan hilang kalau bridge di-restart. Model dipilih lewat dropdown **Model** di kartu **AI agent**.
 
 ### Alur kerja: playbook
 

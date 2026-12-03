@@ -24,6 +24,11 @@ export interface DeckAgentStatus {
 // bridge offers it only in a checkout of the project.
 export type AgentId = "claude" | "claude-cli" | "codex";
 
+export interface AgentModel {
+  id: string;
+  name: string;
+}
+
 export interface AgentInfo {
   id: AgentId;
   name: string;
@@ -33,6 +38,10 @@ export interface AgentInfo {
   loggedIn: boolean | null;
   // What to do before this agent can be used, if anything.
   hint: string | null;
+  // The models the agent can be set to, and the one picked; null runs the
+  // agent on its own default.
+  models: AgentModel[];
+  model: string | null;
 }
 
 export interface AgentState {
@@ -91,6 +100,10 @@ function parseAgentState(body: unknown): AgentState {
       version: typeof item.version === "string" ? item.version : null,
       loggedIn: typeof item.loggedIn === "boolean" ? item.loggedIn : null,
       hint: typeof item.hint === "string" ? item.hint : null,
+      models: (Array.isArray(item.models) ? item.models : []).flatMap((model: { id?: unknown; name?: unknown } | null): AgentModel[] => (
+        typeof model?.id === "string" ? [{ id: model.id, name: typeof model.name === "string" ? model.name : model.id }] : []
+      )),
+      model: typeof item.model === "string" ? item.model : null,
     }];
   });
   return { active: isAgentId(value?.active) ? value.active : null, agents };
@@ -110,6 +123,21 @@ export async function setActiveAgent(active: AgentId | null): Promise<AgentState
   });
   return parseAgentState(await response.json());
 }
+
+// Picks the agent's model, or its own default with null. Used from the next
+// message on.
+export async function setAgentModel(agent: AgentId, model: string | null): Promise<AgentState> {
+  const response = await request("/agents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent, model }),
+  });
+  return parseAgentState(await response.json());
+}
+
+// The name of the agent's picked model, or null while it runs on its default.
+export const agentModelName = (agent: AgentInfo | undefined) =>
+  agent?.model ? (agent.models.find((model) => model.id === agent.model)?.name ?? agent.model) : null;
 
 // Sent by the editor's AI chat with every message: the open deck and the slide
 // on screen. The bridge then runs the turn as a revision of that deck.

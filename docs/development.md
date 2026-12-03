@@ -89,7 +89,7 @@ The editor's **Ask AI** chat uses the agent chosen in the **AI agent** card.
 Notes:
 
 - Ask AI and Create with AI only appear in `npm run dev`, in the desktop app, or when `NEXT_PUBLIC_AI_BRIDGE_URL` is set.
-- Choose the model with `AI_BRIDGE_MODEL=sonnet npm run ai-bridge` and the port with `AI_BRIDGE_PORT`.
+- Choose the model in the **AI agent** card (the **Model** dropdown under the active agent). `AI_BRIDGE_MODEL=sonnet npm run ai-bridge` sets a Claude Code model for when the dropdown says **Default**. Set the port with `AI_BRIDGE_PORT`.
 - **Restart the bridge after editing [scripts/ai-bridge.mjs](../scripts/ai-bridge.mjs).** An old bridge answers `Not found.`
 
 ## Commands

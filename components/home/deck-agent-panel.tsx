@@ -16,12 +16,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { FormattedText, toTranscript, ToolLines, useDeckAgentChat } from "@/components/ai/agent-chat";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SwitchIndicator } from "@/components/ui/switch";
 import {
+  agentModelName,
   getAgentState,
   getDeckAgentStatus,
   isAgentReady,
   setActiveAgent,
+  setAgentModel,
   type AgentId,
   type AgentInfo,
   type AgentState,
@@ -55,23 +64,74 @@ function agentStatusText(agent: AgentInfo) {
   return agent.loggedIn ? `${version} · Logged in` : version;
 }
 
-// The user's own AI agents: what is installed and logged in, and which one
-// the chat (and the editor's AI features) use. One agent is on at a time.
+// The model of the active agent. "Default" leaves the choice to the agent's
+// own CLI; a change is used from the next message on.
+function ModelPicker({
+  agent,
+  disabled,
+  pending,
+  onChange,
+}: {
+  agent: AgentInfo;
+  disabled: boolean;
+  pending: boolean;
+  onChange: (model: string | null) => void;
+}) {
+  // A model picked earlier stays listed after the CLI stops offering it.
+  const models = agent.model && !agent.models.some((model) => model.id === agent.model)
+    ? [...agent.models, { id: agent.model, name: agent.model }]
+    : agent.models;
+  return (
+    <div className="flex items-center justify-between gap-3 pb-2">
+      <span className="text-[12px] text-muted-foreground">Model</span>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild disabled={disabled || pending}>
+          <button
+            aria-label={`Model for ${agent.name}`}
+            className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-lg border border-stroke-02 px-2 py-1 text-[12px] font-medium text-primary outline-none hover:bg-surface-03 focus-visible:ring-2 focus-visible:ring-ring/35 disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+          >
+            {pending ? <LoaderCircle aria-hidden="true" className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
+            <span className="truncate">{agentModelName(agent) ?? "Default"}</span>
+            <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" strokeWidth={2} />
+          </button>
+        </DropdownMenuTrigger>
+        {/* Escape closes only the menu, not the whole panel. */}
+        <DropdownMenuContent align="end" className="min-w-40" onEscapeKeyDown={(event) => event.stopPropagation()}>
+          <DropdownMenuRadioGroup value={agent.model ?? ""} onValueChange={(value) => onChange(value || null)}>
+            <DropdownMenuRadioItem value="">Default</DropdownMenuRadioItem>
+            {models.map((model) => (
+              <DropdownMenuRadioItem key={model.id} value={model.id}>{model.name}</DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+// The user's own AI agents: what is installed and logged in, which one the
+// chat (and the editor's AI features) use, and its model. One agent is on at a
+// time.
 function AgentsCard({
   state,
   disabled,
   pending,
+  modelPending,
   refreshing,
   error,
   onToggle,
+  onModelChange,
   onRefresh,
 }: {
   state: AgentState;
   disabled: boolean;
   pending: AgentId | "off" | null;
+  modelPending: AgentId | null;
   refreshing: boolean;
   error: string;
   onToggle: (agent: AgentId, on: boolean) => void;
+  onModelChange: (agent: AgentId, model: string | null) => void;
   onRefresh: () => void;
 }) {
   return (
@@ -120,6 +180,14 @@ function AgentsCard({
                 </span>
               </button>
               {agent.hint ? <p className="pb-2 text-[12px] leading-4 text-[#B3361A]">{agent.hint}</p> : null}
+              {on && ready && (agent.models.length > 0 || agent.model) ? (
+                <ModelPicker
+                  agent={agent}
+                  disabled={disabled || pending !== null}
+                  onChange={(model) => onModelChange(agent.id, model)}
+                  pending={modelPending === agent.id}
+                />
+              ) : null}
             </li>
           );
         })}
@@ -150,6 +218,7 @@ export function DeckAgentPanel({
   const [agents, setAgents] = useState<AgentState | null>(null);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [agentPending, setAgentPending] = useState<AgentId | "off" | null>(null);
+  const [modelPending, setModelPending] = useState<AgentId | null>(null);
   const [agentsRefreshing, setAgentsRefreshing] = useState(false);
   const [agentError, setAgentError] = useState("");
   // The agent the current chat runs on, so switching starts a new chat.
@@ -225,6 +294,19 @@ export function DeckAgentPanel({
     }
   };
 
+  // The chat stays: the new model answers from the next message on.
+  const changeModel = async (agent: AgentId, model: string | null) => {
+    setModelPending(agent);
+    setAgentError("");
+    try {
+      setAgents(await setAgentModel(agent, model));
+    } catch (caught) {
+      setAgentError(caught instanceof Error ? caught.message : "The model could not be changed.");
+    } finally {
+      setModelPending(null);
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
     inputRef.current?.focus();
@@ -275,7 +357,9 @@ export function DeckAgentPanel({
                 className={cn("size-2 shrink-0 rounded-full", agentReady ? "bg-[#2F9E5B]" : activeAgent ? "bg-[#E04E2B]" : "bg-stroke-02")}
               />
               <span className="truncate">
-                {activeAgent ? `${activeAgent.name}${agentReady ? "" : " · needs setup"}` : "AI off"}
+                {activeAgent
+                  ? `${activeAgent.name}${agentReady ? (agentModelName(activeAgent) ? ` · ${agentModelName(activeAgent)}` : "") : " · needs setup"}`
+                  : "AI off"}
               </span>
               <ChevronDown aria-hidden="true" className={cn("size-3 shrink-0 transition-transform", showAgents && "rotate-180")} strokeWidth={2} />
             </button>
@@ -323,6 +407,8 @@ export function DeckAgentPanel({
           <AgentsCard
             disabled={chat.busy || chat.sending}
             error={agentError}
+            modelPending={modelPending}
+            onModelChange={(agent, model) => void changeModel(agent, model)}
             onRefresh={() => void refreshAgents()}
             onToggle={(agent, on) => void toggleAgent(agent, on)}
             pending={agentPending}

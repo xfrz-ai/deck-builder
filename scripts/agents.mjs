@@ -1,7 +1,8 @@
 // The AI agents the bridge can run: the user's own Claude Code or Codex CLI,
 // each with its own login, so no API keys are involved. At most one agent is
-// active; the choice is stored next to the decks (agent-settings.json) and
-// applies to every AI feature (Create with AI, slide chat, document import).
+// active; the choice, and the model picked for each agent, are stored next to
+// the decks (agent-settings.json) and apply to every AI feature (Create with
+// AI, slide chat, document import).
 
 import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
@@ -56,6 +57,34 @@ export const AGENTS = {
 };
 
 export const isAgentId = (value) => typeof value === "string" && Object.hasOwn(AGENTS, value);
+
+// Claude Code's aliases for the latest model of each family (`claude --model`),
+// so the list doesn't go stale when a new version ships.
+const CLAUDE_MODELS = [
+  { id: "fable", name: "Fable" },
+  { id: "opus", name: "Opus" },
+  { id: "sonnet", name: "Sonnet" },
+  { id: "haiku", name: "Haiku" },
+];
+
+// A model id goes on the command line, so it is kept to plain characters.
+export const isModelId = (value) => typeof value === "string" && /^[A-Za-z0-9][\w.:[\]-]{0,99}$/.test(value);
+
+// `codex debug models` prints the catalog of the installed Codex; the models
+// its own picker offers have visibility "list", in order of priority.
+export function parseCodexModels(text) {
+  let catalog;
+  try {
+    catalog = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const rank = (model) => (typeof model.priority === "number" ? model.priority : Number.MAX_SAFE_INTEGER);
+  return (Array.isArray(catalog?.models) ? catalog.models : [])
+    .filter((model) => model?.visibility === "list" && isModelId(model.slug))
+    .sort((a, b) => rank(a) - rank(b))
+    .map((model) => ({ id: model.slug, name: typeof model.display_name === "string" && model.display_name.trim() ? model.display_name.trim() : model.slug }));
+}
 
 export const NO_AGENT_MESSAGE = "No AI agent is turned on. Turn on Claude Code or Codex in the Library's Create with AI panel.";
 
@@ -127,19 +156,26 @@ async function loggedIn(agent) {
   return /not logged in/i.test(result.stdout + result.stderr) ? false : null;
 }
 
+// The models the agent can be set to; an empty list leaves only its default.
+async function listModels(agent) {
+  if (agent.command === "claude") return CLAUDE_MODELS;
+  return parseCodexModels((await run("codex", ["debug", "models"])).stdout);
+}
+
 async function detect(agent) {
   const base = { id: agent.id, name: agent.name };
   const version = await run(agent.command, ["--version"]);
   if (version.error?.code === "ENOENT") {
-    return { ...base, installed: false, version: null, loggedIn: null, hint: agent.installHint };
+    return { ...base, installed: false, version: null, loggedIn: null, hint: agent.installHint, models: [] };
   }
-  const login = await loggedIn(agent);
+  const [login, models] = await Promise.all([loggedIn(agent), listModels(agent)]);
   return {
     ...base,
     installed: true,
     version: /\d+\.\d+\.\d+[\w.-]*/.exec(version.stdout)?.[0] ?? null,
     loggedIn: login,
     hint: login === false ? agent.loginHint : null,
+    models,
   };
 }
 
@@ -155,39 +191,61 @@ export function detectAgents(refresh = false) {
 const usable = (info) => info.installed && info.loggedIn !== false;
 
 // ---------------------------------------------------------------------------
-// Settings: which agent is active
+// Settings: which agent is active, and the model of each agent
 // ---------------------------------------------------------------------------
 
-// `undefined` while the user hasn't chosen; `null` when they turned AI off.
-async function readChoice() {
+// `active` is `undefined` while the user hasn't chosen and `null` when they
+// turned AI off. `models` holds the model picked per agent; an agent without
+// one runs on its own default.
+async function readSettings() {
   try {
     const value = JSON.parse(await readFile(SETTINGS_FILE, "utf8"));
-    if (value?.active === null) return null;
-    return isAgentId(value?.active) ? value.active : undefined;
+    const active = value?.active === null ? null : isAgentId(value?.active) ? value.active : undefined;
+    const models = Object.fromEntries(Object.entries(value?.models ?? {}).filter(([agent, model]) => isAgentId(agent) && isModelId(model)));
+    return { active, models };
   } catch {
-    return undefined;
+    return { active: undefined, models: {} };
   }
 }
 
-async function writeChoice(active) {
-  await mkdir(DATA_DIR, { recursive: true });
-  const temporary = join(DATA_DIR, `agent-settings.${randomUUID()}.tmp`);
-  await writeFile(temporary, JSON.stringify({ active }));
-  await rename(temporary, SETTINGS_FILE);
+let settingsQueue = Promise.resolve();
+
+// Changes the settings one at a time, so two changes can't undo each other.
+function updateSettings(change) {
+  const next = settingsQueue.then(async () => {
+    const settings = await readSettings();
+    change(settings);
+    await mkdir(DATA_DIR, { recursive: true });
+    const temporary = join(DATA_DIR, `agent-settings.${randomUUID()}.tmp`);
+    await writeFile(temporary, JSON.stringify(settings));
+    await rename(temporary, SETTINGS_FILE);
+  });
+  settingsQueue = next.catch(() => undefined);
+  return next;
 }
 
 // The agent used for new chats and one-shot answers. Until the user chooses,
 // the first ready agent in AGENTS order (Claude Code · CLI, Claude Code, Codex).
 export async function activeAgent() {
-  const choice = await readChoice();
-  if (choice !== undefined) return choice;
+  const { active } = await readSettings();
+  if (active !== undefined) return active;
   const agents = await detectAgents();
   return (agents.find(usable) ?? agents.find((info) => info.installed))?.id ?? null;
 }
 
+// The model an agent runs on, or null for its own default. AI_BRIDGE_MODEL is
+// a developer's default for Claude Code when no model is picked.
+export async function agentModel(agent) {
+  const { models } = await readSettings();
+  return models[agent] ?? (AGENTS[agent]?.command === "claude" ? process.env.AI_BRIDGE_MODEL || null : null);
+}
+
 export async function getAgentState({ refresh = false } = {}) {
-  const agents = await detectAgents(refresh);
-  return { active: await activeAgent(), agents };
+  const [agents, { models }] = await Promise.all([detectAgents(refresh), readSettings()]);
+  return {
+    active: await activeAgent(),
+    agents: agents.map((info) => ({ ...info, model: models[info.id] ?? null })),
+  };
 }
 
 export async function setActiveAgent(active) {
@@ -197,7 +255,24 @@ export async function setActiveAgent(active) {
     if (!info.installed) throw new AgentError(`${info.name} isn't installed on this computer. ${info.hint}`, "AGENT_NOT_INSTALLED");
     if (info.loggedIn === false) throw new AgentError(`${info.name} isn't logged in. ${info.hint}`, "AGENT_NOT_LOGGED_IN");
   }
-  await writeChoice(active);
+  await updateSettings((settings) => {
+    settings.active = active;
+  });
+  return getAgentState();
+}
+
+// Picks one of the agent's models, or its own default with null. Takes effect
+// from the next message, also in a chat that is already going.
+export async function setAgentModel(agent, model) {
+  if (!isAgentId(agent)) throw new AgentError("Unknown AI agent.", "AGENT_UNKNOWN");
+  if (model !== null) {
+    const info = (await detectAgents()).find((item) => item.id === agent);
+    if (!info.models.some((item) => item.id === model)) throw new AgentError(`${info.name} has no model "${model}".`, "MODEL_UNKNOWN");
+  }
+  await updateSettings((settings) => {
+    if (model === null) delete settings.models[agent];
+    else settings.models[agent] = model;
+  });
   return getAgentState();
 }
 
@@ -210,7 +285,10 @@ export async function setActiveAgent(active) {
 // refusing to start.
 const CODEX_FEATURES_OFF = ["shell_tool", "unified_exec", "apps", "plugins", "browser_use", "computer_use", "image_generation", "in_app_browser"];
 
-export function codexArgs({ instructions, mcpServer }) {
+/**
+ * @param {{ instructions: string, mcpServer?: { command: string, args: string[], env?: Record<string, string> }, model?: string | null }} options
+ */
+export function codexArgs({ instructions, mcpServer, model }) {
   const args = [
     "--json",
     "--skip-git-repo-check",
@@ -223,6 +301,7 @@ export function codexArgs({ instructions, mcpServer }) {
     "-c", 'approval_policy="never"',
     "-c", `developer_instructions=${JSON.stringify(instructions)}`,
   ];
+  if (model) args.push("--model", model);
   if (mcpServer) {
     // Values are TOML; JSON strings and arrays are valid TOML.
     const key = "mcp_servers.deck_builder";
@@ -246,9 +325,9 @@ function notInstalled(agent) {
   return new AgentError(`${agent.name} isn't installed on this computer. ${agent.installHint}`, "AGENT_NOT_INSTALLED");
 }
 
-function runClaudeOnce(systemPrompt, prompt, timeoutMs) {
+function runClaudeOnce(systemPrompt, prompt, timeoutMs, model) {
   const args = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--system-prompt", systemPrompt];
-  if (process.env.AI_BRIDGE_MODEL) args.push("--model", process.env.AI_BRIDGE_MODEL);
+  if (model) args.push("--model", model);
 
   return new Promise((resolvePromise, reject) => {
     const child = spawnCommand("claude", args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"] });
@@ -284,8 +363,8 @@ function runClaudeOnce(systemPrompt, prompt, timeoutMs) {
   });
 }
 
-function runCodexOnce(systemPrompt, prompt, timeoutMs) {
-  const args = ["exec", "--ephemeral", ...codexArgs({ instructions: systemPrompt }), "-"];
+function runCodexOnce(systemPrompt, prompt, timeoutMs, model) {
+  const args = ["exec", "--ephemeral", ...codexArgs({ instructions: systemPrompt, model }), "-"];
 
   return new Promise((resolvePromise, reject) => {
     const child = spawnCommand("codex", args, { cwd: WORK_DIR, env: agentEnv(), stdio: ["pipe", "pipe", "pipe"] });
@@ -327,5 +406,6 @@ function runCodexOnce(systemPrompt, prompt, timeoutMs) {
 export async function runAgentOnce(systemPrompt, prompt, timeoutMs = ONE_SHOT_TIMEOUT_MS) {
   const agent = await activeAgent();
   if (!agent) throw new AgentError(NO_AGENT_MESSAGE, "NO_AGENT");
-  return agent === "codex" ? runCodexOnce(systemPrompt, prompt, timeoutMs) : runClaudeOnce(systemPrompt, prompt, timeoutMs);
+  const model = await agentModel(agent);
+  return agent === "codex" ? runCodexOnce(systemPrompt, prompt, timeoutMs, model) : runClaudeOnce(systemPrompt, prompt, timeoutMs, model);
 }

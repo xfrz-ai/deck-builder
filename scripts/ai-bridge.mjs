@@ -8,7 +8,7 @@
 //   npm run ai-bridge
 //
 // Optional env: AI_BRIDGE_PORT (default 8787), AI_BRIDGE_MODEL (Claude Code
-// model, e.g. "opus").
+// model, e.g. "opus", used while the Create with AI panel's model is Default).
 
 import { createServer } from "node:http";
 

@@ -84,6 +84,7 @@ User memakai CLI dan login miliknya sendiri, tanpa API key. Di panel **Create wi
 - Switch on/off. Hanya satu agen yang aktif. Kalau dua-duanya dimatikan, AI mati dan chat dikunci. Agen yang belum terpasang atau belum login tidak bisa dinyalakan, dan kartunya menampilkan langkah yang perlu dilakukan.
 - Pilihan disimpan di `<data>/agent-settings.json`. Selama user belum memilih, yang dipakai adalah agen pertama yang siap, Claude Code dulu baru Codex. Ada agen ketiga, **Claude Code · CLI (beta)**, yang tampil paling atas dan menjadi default: Claude Code yang bekerja lewat CLI `wknd-deck` dan skill-nya, bukan lewat MCP. Di checkout source CLI dijalankan dari `scripts/wknd-deck.ts`; di app desktop dari `wknd-deck.mjs` di bundle (`WKND_DECK_CLI_BUNDLE`, lihat `scripts/wknd-deck-command.mjs`).
 - Agen aktif dipakai oleh semua fitur AI: chat Library dan AI slide chat di editor.
+- Dropdown **Model** di bawah agen yang aktif. **Default** berarti CLI memakai model bawaannya sendiri. Claude Code menawarkan alias Fable, Opus, Sonnet dan Haiku, yang selalu mengarah ke versi terbaru. Codex menawarkan model dari katalog CLI yang terpasang (`codex debug models`, yang ber-`visibility: "list"`). Pilihan disimpan per agen di `agent-settings.json` (`models`), diteruskan sebagai `--model`, dan berlaku mulai pesan berikutnya, juga di chat yang sedang berjalan. Nama model yang dipilih tampil di baris bawah judul panel.
 - Satu chat tetap memakai agen tempat chat itu dimulai. Kalau agennya diganti, chat baru dimulai.
 
 Batasan Codex (`scripts/agents.mjs`):
