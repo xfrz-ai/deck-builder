@@ -1,7 +1,8 @@
 // Browser side of the "Create with AI" chat. The AI bridge
 // (scripts/deck-agent-chat.mjs) runs each turn and keeps the transcript, so the
 // page only sends messages and reads the event stream.
-import { AI_BRIDGE_URL } from "@/lib/ai/bridge-client";
+import { AI_BRIDGE_URL, BRIDGE_DOWN_MESSAGE, BRIDGE_OUTDATED_MESSAGE } from "@/lib/ai/bridge-client";
+import { connectorHeaders, connectorUnpaired, forgetConnector, NOT_PAIRED_MESSAGE } from "@/lib/ai/connector";
 
 export type DeckAgentEvent = { seq: number } & (
   | { type: "user"; text: string }
@@ -16,7 +17,8 @@ export type DeckAgentEvent = { seq: number } & (
 
 export interface DeckAgentStatus {
   deckService: boolean;
-  // Only returned to the Library origin, so the home page can list the deck.
+  // Only returned to the Library's origin (or the online editor's, through the
+  // web connector), so the home page can list the decks the AI made.
   connection: { url: string; token: string } | null;
 }
 
@@ -58,21 +60,25 @@ export class DeckAgentError extends Error {
   }
 }
 
-const BRIDGE_DOWN = "The AI bridge isn't running. Start it with `npm run ai-bridge` in a separate terminal.";
-
 async function request(path: string, init?: RequestInit) {
+  if (connectorUnpaired()) throw new DeckAgentError(NOT_PAIRED_MESSAGE, "NOT_PAIRED");
   let response: Response;
   try {
-    response = await fetch(`${AI_BRIDGE_URL}/api/deck-agent${path}`, init);
+    response = await fetch(`${AI_BRIDGE_URL}/api/deck-agent${path}`, {
+      ...init,
+      headers: { ...connectorHeaders(), ...(init?.headers as Record<string, string> | undefined) },
+    });
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw new DeckAgentError(BRIDGE_DOWN, "BRIDGE_DOWN");
+    throw new DeckAgentError(BRIDGE_DOWN_MESSAGE, "BRIDGE_DOWN");
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
     const code = typeof body?.code === "string" ? body.code : undefined;
+    // The connector forgot this browser (it was reset): set it up again.
+    if (code === "NOT_PAIRED") forgetConnector();
     if (response.status === 404 && !code) {
-      throw new DeckAgentError("The AI bridge is out of date. Restart it with `npm run ai-bridge`.", "BRIDGE_OUTDATED");
+      throw new DeckAgentError(BRIDGE_OUTDATED_MESSAGE, "BRIDGE_OUTDATED");
     }
     throw new DeckAgentError(typeof body?.error === "string" ? body.error : `AI bridge error (${response.status}).`, code);
   }

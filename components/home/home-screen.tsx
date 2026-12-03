@@ -7,6 +7,7 @@ import {
   HardDrive,
   House,
   LayoutTemplate,
+  LoaderCircle,
   PanelTop,
   Plus,
   Presentation as PresentationIcon,
@@ -26,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { connectLibrary, useConnectorGate } from "@/components/connector/connector-dialog";
 import { EditorNotifications } from "@/components/editor/editor-notifications";
 import { ImportDeckDialog } from "@/components/editor/import-deck-dialog";
 import { DeckAgentPanel } from "@/components/home/deck-agent-panel";
@@ -42,7 +44,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { AI_BRIDGE_ENABLED } from "@/lib/ai/bridge-client";
+import { AI_CONNECTOR_MODE } from "@/lib/ai/connector";
 import { notifyEditor } from "@/lib/editor/notifications";
 import {
   createDeck,
@@ -137,6 +139,13 @@ export function HomeScreen({ view = "home" }: { view?: "home" | "templates" }) {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
+  // On the online editor, a browser paired with WKND Deck lists the decks the
+  // AI made on this computer.
+  const connector = useConnectorGate();
+  useEffect(() => {
+    if (!service.connection) void connectLibrary();
+  }, [service.connection]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -212,17 +221,18 @@ export function HomeScreen({ view = "home" }: { view?: "home" | "templates" }) {
 
   const actionButtons = (
     <>
-      {AI_BRIDGE_ENABLED ? (
-        <Button
-          aria-expanded={isAiOpen}
-          className="border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-          onClick={() => setIsAiOpen(true)}
-          variant="outline"
-        >
-          <Sparkles aria-hidden="true" className="size-4" strokeWidth={1.9} />
-          Create with AI
-        </Button>
-      ) : null}
+      <Button
+        aria-expanded={isAiOpen}
+        className="border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+        disabled={connector.checking}
+        onClick={() => void connector.gate(() => setIsAiOpen(true))}
+        variant="outline"
+      >
+        {connector.checking
+          ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" strokeWidth={1.9} />
+          : <Sparkles aria-hidden="true" className="size-4" strokeWidth={1.9} />}
+        Create with AI
+      </Button>
       <Button aria-label="Import a PowerPoint file or deck spec" onClick={() => setIsImportOpen(true)}>
         <Upload aria-hidden="true" className="size-4" strokeWidth={1.9} />
         Import
@@ -349,10 +359,15 @@ export function HomeScreen({ view = "home" }: { view?: "home" | "templates" }) {
           </main>
         ) : (
         <main className="px-5 pb-12 pt-6">
-          <p className="mb-4 text-xs text-muted-foreground" role="status" data-testid="agent-library-status">
-            {service.connection ? service.status === "connected" ? "CLI agent connected. New presentations appear here automatically." : "Reconnecting to the local agent..." : "Start npm run deck-agent to connect this Library to your CLI."}
-            {service.message ? ` ${service.message}` : ""}
-          </p>
+          {/* The online editor only says something once AI is set up on this computer. */}
+          {service.connection || !AI_CONNECTOR_MODE ? (
+            <p className="mb-4 text-xs text-muted-foreground" role="status" data-testid="agent-library-status">
+              {AI_CONNECTOR_MODE
+                ? service.status === "connected" ? "Connected to WKND Deck on this computer. Decks made with AI appear here." : "Reconnecting to WKND Deck on this computer…"
+                : service.connection ? service.status === "connected" ? "CLI agent connected. New presentations appear here automatically." : "Reconnecting to the local agent..." : "Start npm run deck-agent to connect this Library to your CLI."}
+              {service.message ? ` ${service.message}` : ""}
+            </p>
+          ) : null}
           <div className="mb-5 flex items-center justify-between gap-4">
             <h1 className="text-[22px] font-medium tracking-[-0.03em] text-primary">Recent presentations</h1>
 
@@ -425,14 +440,14 @@ export function HomeScreen({ view = "home" }: { view?: "home" | "templates" }) {
         )}
       </div>
 
-      {AI_BRIDGE_ENABLED ? (
-        <DeckAgentPanel
-          onClose={closeAi}
-          onOpenDeck={(deckId) => router.push(serviceDeckHref(deckId))}
-          open={isAiOpen}
-          serviceConnected={Boolean(service.connection)}
-        />
-      ) : null}
+      <DeckAgentPanel
+        onClose={closeAi}
+        onOpenDeck={(deckId) => router.push(serviceDeckHref(deckId))}
+        open={isAiOpen}
+        serviceConnected={Boolean(service.connection)}
+      />
+
+      {connector.dialog}
 
       {templateSet ? (
         <TemplateSetDialog

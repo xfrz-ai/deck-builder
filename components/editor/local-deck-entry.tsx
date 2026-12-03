@@ -8,6 +8,8 @@ import { EditorShell } from "@/components/editor/editor-shell";
 import { LibraryDeckEntry } from "@/components/editor/library-deck-entry";
 import { LocalDeckSession } from "@/components/editor/local-deck-session";
 import { ClientSlideRenderer } from "@/components/editor/client-slide-renderer";
+import { connectLibrary } from "@/components/connector/connector-dialog";
+import { AI_CONNECTOR_MODE } from "@/lib/ai/connector";
 import type { DeckSnapshot } from "@/lib/deck-service/deck-document";
 import { loadLocalDeck, localRequest, readBrowserConnection, rememberConnection, type BrowserConnection } from "@/lib/local-deck/client";
 import { EDITOR_STORAGE_KEY } from "@/lib/presentation/persistence";
@@ -49,8 +51,14 @@ function LocalDeckEntry({ deckId, preview, follow }: { deckId: string; preview: 
     let cancelled = false;
     async function initialize() {
       try {
-        if (!["localhost", "127.0.0.1"].includes(window.location.hostname)) throw new Error("Open local decks from the local editor.");
-        const connection = readBrowserConnection();
+        // The online editor reaches decks on this computer through the WKND Deck connector.
+        if (!AI_CONNECTOR_MODE && !["localhost", "127.0.0.1"].includes(window.location.hostname)) throw new Error("Open local decks from the local editor.");
+        let connection = readBrowserConnection();
+        if (!connection && AI_CONNECTOR_MODE) {
+          // A new tab: ask the connector again.
+          await connectLibrary();
+          connection = readBrowserConnection();
+        }
         if (!connection) { if (!cancelled) setConnecting(false); return; }
         const raw = window.localStorage.getItem(EDITOR_STORAGE_KEY);
         if (raw !== null) await localRequest(connection, "/backups", "POST", { raw });
@@ -63,6 +71,20 @@ function LocalDeckEntry({ deckId, preview, follow }: { deckId: string; preview: 
     return () => { cancelled = true; };
   }, [deckId]);
 
+  if (!loaded && AI_CONNECTOR_MODE) return (
+    <main className="flex min-h-dvh items-center justify-center bg-surface-02 p-8 text-primary">
+      <div className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-stroke-01 bg-surface-01 p-6">
+        <h1 className="text-xl font-medium">Open deck</h1>
+        {connecting ? <p className="text-sm">Opening the deck from this computer…</p> : (
+          <>
+            <p className="text-sm">This deck is saved on the computer that made it with AI. Open it from the Library on that computer, in the browser where AI is set up.</p>
+            {message ? <p role="alert" className="text-sm">{message}</p> : null}
+          </>
+        )}
+        <Link href="/" className="text-sm underline">Back to the Library</Link>
+      </div>
+    </main>
+  );
   if (!loaded) return (
     <main className="flex min-h-dvh items-center justify-center bg-surface-02 p-8 text-primary">
       <form className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-stroke-01 bg-surface-01 p-6" onSubmit={event => {

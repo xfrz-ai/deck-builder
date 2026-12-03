@@ -20,10 +20,10 @@ export interface SlideRenderer {
 // The renderer can't run here, such as when the web app isn't reachable.
 export class RenderUnavailableError extends Error {}
 
-export function renderPageUrl(connection: { url: string; appUrl: string; token: string }, deckId: string, slideId: string) {
+export function renderPageUrl(connection: { url: string; appUrl: string; renderUrl?: string; token: string }, deckId: string, slideId: string) {
   const query = new URLSearchParams({ deckId, slide: slideId });
   const fragment = new URLSearchParams({ service: connection.url, token: connection.token });
-  return `${connection.appUrl.replace(/\/$/, "")}/render?${query}#${fragment}`;
+  return `${(connection.renderUrl ?? connection.appUrl).replace(/\/$/, "")}/render?${query}#${fragment}`;
 }
 
 // A script for the renderer to evaluate in the page: the render state, and

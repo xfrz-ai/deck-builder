@@ -36,6 +36,7 @@ import {
   type AgentState,
   type DeckAgentStatus,
 } from "@/lib/ai/deck-agent-client";
+import { AI_CONNECTOR_MODE } from "@/lib/ai/connector";
 import { rememberConnection } from "@/lib/local-deck/client";
 import { cn } from "@/lib/utils";
 
@@ -393,12 +394,16 @@ export function DeckAgentPanel({
       <div ref={listRef} className="editor-scrollbar flex flex-1 flex-col gap-2.5 overflow-y-auto p-3" aria-live="polite">
         {bridgeDown ? (
           <SetupNotice>
-            The AI bridge isn&apos;t running. Start <code className="font-semibold">npm run ai-bridge</code> in a separate terminal.
+            {AI_CONNECTOR_MODE
+              ? <>WKND Deck isn&apos;t running on this computer. Close this panel and click Create with AI to start it again.</>
+              : <>The AI bridge isn&apos;t running. Start <code className="font-semibold">npm run ai-bridge</code> in a separate terminal.</>}
             <button className="ml-1 cursor-pointer underline underline-offset-2" type="button" onClick={() => void checkStatus()}>Check again</button>
           </SetupNotice>
         ) : status && !status.deckService ? (
           <SetupNotice>
-            The deck service isn&apos;t running, so the AI can plan but not build. Start <code className="font-semibold">npm run deck-service</code>.
+            {AI_CONNECTOR_MODE
+              ? <>WKND Deck on this computer couldn&apos;t open its deck library, so the AI can plan but not build. Run the setup command from Create with AI again.</>
+              : <>The deck service isn&apos;t running, so the AI can plan but not build. Start <code className="font-semibold">npm run deck-service</code>.</>}
             <button className="ml-1 cursor-pointer underline underline-offset-2" type="button" onClick={() => void checkStatus()}>Check again</button>
           </SetupNotice>
         ) : null}

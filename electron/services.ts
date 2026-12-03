@@ -20,7 +20,9 @@ export interface RunningService {
   stop(): Promise<void>;
 }
 
-export async function startDeckService(options: { dataDir: string; port: number; appUrl: string; renderer?: SlideRenderer }) {
+// Also run by the web connector (connector/service.ts), with the online
+// editor as appUrl, a local copy for rendering and its test origins.
+export async function startDeckService(options: { dataDir: string; port: number; appUrl: string; renderUrl?: string; webOrigins?: string[]; renderer?: SlideRenderer }) {
   const repository = new FileRepository(options.dataDir);
   await repository.initialize();
   // The app runs as a single instance, so a lock left behind by a crash is stale.
@@ -37,8 +39,11 @@ export async function startDeckService(options: { dataDir: string; port: number;
       // First launch creates a token.
     }
 
-    const connection: LocalConnection = { url: `http://127.0.0.1:${options.port}`, appUrl: options.appUrl, token };
-    const server = createDeckHttpServer(new DeckService(repository), connection, { renderer: options.renderer });
+    const connection: LocalConnection = {
+      url: `http://127.0.0.1:${options.port}`, appUrl: options.appUrl, token,
+      ...(options.renderUrl ? { renderUrl: options.renderUrl } : {}),
+    };
+    const server = createDeckHttpServer(new DeckService(repository), connection, { renderer: options.renderer, webOrigins: options.webOrigins });
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(options.port, "127.0.0.1", resolve);
@@ -62,7 +67,10 @@ export async function startDeckService(options: { dataDir: string; port: number;
   }
 }
 
-export function startAiBridge(options: { script: string; dataDir: string; mcpBundle: string; cliBundle: string; skillDir: string; playbook: string }): RunningService {
+// env: extra settings, such as the web connector's port and pairing.
+// onExit: called when the bridge stops by itself (not through stop()).
+export function startAiBridge(options: { script: string; dataDir: string; mcpBundle: string; cliBundle: string; skillDir: string; playbook: string; env?: Record<string, string>; onExit?: (code: number | null) => void }): RunningService {
+  let stopping = false;
   const child: ChildProcess = spawn(process.execPath, [options.script], {
     env: {
       ...process.env,
@@ -74,6 +82,7 @@ export function startAiBridge(options: { script: string; dataDir: string; mcpBun
       WKND_DECK_CLI_BUNDLE: options.cliBundle,
       WKND_DECK_SKILL_DIR: options.skillDir,
       DECK_PLAYBOOK_PATH: options.playbook,
+      ...options.env,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -82,10 +91,12 @@ export function startAiBridge(options: { script: string; dataDir: string; mcpBun
   }
   child.on("exit", (code, signal) => {
     if (signal !== "SIGTERM") console.error(`[ai-bridge] stopped (${signal ?? `exit ${code}`})`);
+    if (!stopping) options.onExit?.(code);
   });
 
   return {
     async stop() {
+      stopping = true;
       if (child.exitCode !== null || child.signalCode !== null) return;
       await new Promise<void>((resolve) => {
         child.once("exit", () => resolve());

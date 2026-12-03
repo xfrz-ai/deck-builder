@@ -69,13 +69,15 @@ The install guides have the exact commands for each system.
 
 For changes, ask in the chat or use **Ask AI** in the editor. For a WKND Journal deck, say so in the brief: "Buatkan deck WKND Journal untuk …".
 
-## "Why not just a website?"
+## Or use it in Chrome
 
-The AI in WKND Deck is your own Claude Code or Codex, running on your computer with your login. A website can't start programs on your computer. To offer the same AI on the web, we would need servers, API keys paid per use, and accounts to keep everyone's decks apart.
+The [web version](https://deck-builder.xfrz-ai.workers.dev) also has **Create with AI** and **Ask AI**, in Google Chrome on a Mac or Windows computer. The first time, it shows a command to paste into Terminal or PowerShell. The command installs a small WKND Deck service that runs your own Claude Code or Codex for the browser and starts again whenever you log in. Decks made with AI are saved on your computer. Other decks stay in the browser.
 
-The desktop app needs none of that. There is no cost per deck and no account, your decks stay on your computer, and new templates still arrive as automatic updates.
+Safari doesn't let websites connect to programs on your computer, so the web version asks Safari users to switch to Chrome. To check, stop or remove the service, see [docs/web-connector.md](docs/web-connector.md) (Indonesian).
 
-The [web version](https://deck-builder.xfrz-ai.workers.dev) still works as an editor, without AI. It saves decks in your browser only.
+## Why does the AI run on my computer?
+
+The AI in WKND Deck is your own Claude Code or Codex, with your login. Running it on our servers instead would need API keys paid per use and accounts to keep everyone's decks apart. On your computer it needs neither: there is no cost per deck and no account, and your decks stay with you.
 
 ## Documentation
 
@@ -83,6 +85,7 @@ The [web version](https://deck-builder.xfrz-ai.workers.dev) still works as an ed
 - [Using the editor](docs/using-the-editor.md): templates, themes, Ask AI, import and export, keyboard shortcuts
 - [Development](docs/development.md): build from source, how it works, commands, project structure, releases
 - [Desktop app internals](docs/desktop-app.md): bundles, updates and signing (Indonesian)
+- [AI in the web version](docs/web-connector.md): the connector, pairing, updates and removal (Indonesian)
 
 ## Development
 

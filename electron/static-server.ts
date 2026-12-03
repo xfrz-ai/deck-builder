@@ -59,7 +59,9 @@ async function resolveFile(root: string, pathname: string) {
   return null;
 }
 
-export function startStaticServer(root: string, port: number) {
+// missing: where to find a file that isn't in root, such as the web
+// connector's images, which it fetches from the online editor on first use.
+export function startStaticServer(root: string, port: number, options: { missing?: (pathname: string) => Promise<string | null> } = {}) {
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const server: Server = createServer(async (request, response) => {
     // Refuse other host names pointing at this port (DNS rebinding).
@@ -73,7 +75,7 @@ export function startStaticServer(root: string, port: number) {
     }
 
     const { pathname } = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
-    const file = await resolveFile(root, pathname);
+    const file = (await resolveFile(root, pathname)) ?? (await options.missing?.(pathname).catch(() => null)) ?? null;
     const target = file ?? join(root, "404.html");
     try {
       const body = await readFile(target);

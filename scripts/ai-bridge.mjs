@@ -9,16 +9,39 @@
 //
 // Optional env: AI_BRIDGE_PORT (default 8787), AI_BRIDGE_MODEL (Claude Code
 // model, e.g. "opus", used while the Create with AI panel's model is Default).
+//
+// Web connector mode (connector/service.ts sets AI_BRIDGE_WEB_ORIGINS): only
+// the online editor's origins may call the bridge, and only from a browser
+// paired through ./connector-pairing.mjs. Local pages are refused.
 
 import { createServer } from "node:http";
+import { join } from "node:path";
 
 import { runAgentOnce } from "./agents.mjs";
-import { handleDeckAgentRequest } from "./deck-agent-chat.mjs";
+import { bearerToken, createPairing } from "./connector-pairing.mjs";
+import { handleDeckAgentRequest, hasActiveTurns } from "./deck-agent-chat.mjs";
 
 const PORT = Number(process.env.AI_BRIDGE_PORT ?? 8787);
 const TIMEOUT_MS = 180_000;
 const MAX_BODY_BYTES = 2_000_000;
 const ALLOWED_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+const WEB_ORIGINS = (process.env.AI_BRIDGE_WEB_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean);
+const CONNECTOR = WEB_ORIGINS.length > 0;
+if (CONNECTOR && !process.env.DECK_DATA_DIR) throw new Error("The web connector needs DECK_DATA_DIR.");
+const pairing = CONNECTOR ? createPairing({ file: join(process.env.DECK_DATA_DIR, "web-tokens.json") }) : null;
+// Exit code that asks the connector to restart, after looking for an update.
+// This and `api` below mirror RESTART_EXIT_CODE and CONNECTOR_API in
+// connector/constants.ts, which this plain-Node script can't import.
+const RESTART_EXIT_CODE = 75;
+// What the editor reads before pairing: which connector this is.
+const CONNECTOR_INFO = {
+  connector: "wknd-deck",
+  api: 1,
+  build: Number(process.env.WKND_CONNECTOR_BUILD) || 0,
+  launcher: Number(process.env.WKND_CONNECTOR_LAUNCHER) || 0,
+};
+let oneShots = 0;
 
 const SHARED_RULES = `The layout is drawn by the editor from this data, so you only change text, structure and the listed fields.
 
@@ -123,12 +146,80 @@ function send(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+const isLocalHost = (request) => [`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(request.headers.host ?? "");
+
+// /connector routes of the web connector. Before pairing the editor may only
+// ask what runs here and trade a code for a token.
+async function handleConnectorRequest(request, response, origin, path) {
+  if (request.method === "GET" && path === "/connector") {
+    const paired = origin ? await pairing.verify(bearerToken(request), origin) : false;
+    send(response, 200, { ...CONNECTOR_INFO, paired });
+    return;
+  }
+  if (request.method === "POST" && (path === "/connector/pair" || path === "/connector/codes")) {
+    let code;
+    try {
+      code = JSON.parse(await readBody(request))?.code;
+    } catch {
+      send(response, 400, { error: "Request body must be JSON with a code." });
+      return;
+    }
+    if (path === "/connector/codes") {
+      // From the terminal on this computer: browsers always send an Origin on POST.
+      if (origin) {
+        send(response, 403, { error: "Pairing codes are added from the terminal." });
+        return;
+      }
+      send(response, pairing.addCode(code) ? 200 : 400, { ok: true });
+      return;
+    }
+    if (!origin) {
+      send(response, 403, { error: "Pairing needs a browser." });
+      return;
+    }
+    const token = await pairing.pair(code, origin);
+    if (!token) {
+      send(response, 403, { error: "This code is not waiting here. Run the command shown in the browser.", code: "PAIRING_CODE" });
+      return;
+    }
+    console.log(`Paired a browser of ${origin}.`);
+    send(response, 200, { token });
+    return;
+  }
+
+  // The rest needs a paired browser.
+  if (!origin || !(await pairing.verify(bearerToken(request), origin))) {
+    send(response, 401, { error: "Pair this browser with the WKND Deck connector first.", code: "NOT_PAIRED" });
+    return;
+  }
+  if (request.method === "POST" && path === "/connector/unpair") {
+    await pairing.revoke(bearerToken(request));
+    send(response, 200, { ok: true });
+    return;
+  }
+  // Restart to pick up an update, unless the AI is still working.
+  if (request.method === "POST" && path === "/connector/restart") {
+    if (oneShots > 0 || hasActiveTurns()) {
+      send(response, 409, { error: "The AI is still working. Try again when it is done.", code: "BUSY" });
+      return;
+    }
+    send(response, 200, { ok: true });
+    console.log("Restarting for an update.");
+    response.on("finish", () => setTimeout(() => process.exit(RESTART_EXIT_CODE), 50));
+    return;
+  }
+  send(response, 404, { error: "Not found." });
+}
+
 const server = createServer(async (request, response) => {
   const origin = request.headers.origin;
-  if (origin && ALLOWED_ORIGIN.test(origin)) {
+  const allowed = origin && (CONNECTOR ? WEB_ORIGINS.includes(origin) : ALLOWED_ORIGIN.test(origin));
+  if (allowed) {
     response.setHeader("Access-Control-Allow-Origin", origin);
+    response.setHeader("Vary", "Origin");
     response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", CONNECTOR ? "Content-Type, Authorization" : "Content-Type");
+    if (CONNECTOR) response.setHeader("Access-Control-Max-Age", "600");
   } else if (origin) {
     send(response, 403, { error: "Origin not allowed." });
     return;
@@ -139,10 +230,31 @@ const server = createServer(async (request, response) => {
     response.end();
     return;
   }
+  if (CONNECTOR) {
+    // Refuse pages that reach this port under another host name (DNS rebinding).
+    if (!isLocalHost(request)) {
+      send(response, 403, { error: "Local Host header required." });
+      return;
+    }
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/connector" || path.startsWith("/connector/")) {
+      try {
+        await handleConnectorRequest(request, response, origin, path);
+      } catch (error) {
+        console.error(`  ✗ ${error.message}`);
+        if (!response.headersSent) send(response, 500, { error: error.message });
+      }
+      return;
+    }
+    if (!origin || !(await pairing.verify(bearerToken(request), origin))) {
+      send(response, 401, { error: "Pair this browser with the WKND Deck connector first.", code: "NOT_PAIRED" });
+      return;
+    }
+  }
   if (request.url?.startsWith("/api/deck-agent/")) {
     // The deck agent can build decks, so refuse pages that reach this port
     // under another host name (DNS rebinding).
-    if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(request.headers.host ?? "")) {
+    if (!isLocalHost(request)) {
       send(response, 403, { error: "Local Host header required." });
       return;
     }
@@ -159,6 +271,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  oneShots += 1;
   try {
     const payload = JSON.parse(await readBody(request));
     const systemPrompt = PROMPTS[payload.kind];
@@ -175,9 +288,11 @@ const server = createServer(async (request, response) => {
   } catch (error) {
     console.error(`  ✗ ${error.message}`);
     send(response, 500, { error: error.message });
+  } finally {
+    oneShots -= 1;
   }
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`AI bridge ready on http://127.0.0.1:${PORT} (Claude Code or Codex, headless)`);
+  console.log(`AI bridge ready on http://127.0.0.1:${PORT} (Claude Code or Codex, headless)${CONNECTOR ? ` for ${WEB_ORIGINS.join(", ")}` : ""}`);
 });

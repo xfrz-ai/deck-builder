@@ -110,13 +110,17 @@ function parseEditorContext(value) {
   return { deckId, slideId, slideNumber, slideCount };
 }
 
+// The online editors of the web connector; the bridge has already checked
+// that the request comes from a paired browser of one of them.
+const WEB_ORIGINS = (process.env.AI_BRIDGE_WEB_ORIGINS ?? "").split(",").map((origin) => origin.trim()).filter(Boolean);
+
 async function readConnection() {
   const value = JSON.parse(await readFile(join(DATA_DIR, "connection.json"), "utf8"));
   const url = new URL(value.url);
   const appUrl = new URL(value.appUrl);
-  for (const item of [url, appUrl]) {
-    if (item.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(item.hostname)) throw new Error("Invalid local origin");
-  }
+  const isLocal = (item) => item.protocol === "http:" && ["localhost", "127.0.0.1"].includes(item.hostname);
+  // The web connector's service opens decks in the online editor.
+  if (!isLocal(url) || !(isLocal(appUrl) || (appUrl.protocol === "https:" && WEB_ORIGINS.length > 0))) throw new Error("Invalid local origin");
   return { url: url.origin, appUrl: appUrl.origin, token: String(value.token) };
 }
 
@@ -133,7 +137,7 @@ async function status(origin) {
     if (!health.ok) return { deckService: false, connection: null };
     return {
       deckService: true,
-      connection: origin === connection.appUrl ? { url: connection.url, token: connection.token } : null,
+      connection: origin === connection.appUrl || WEB_ORIGINS.includes(origin) ? { url: connection.url, token: connection.token } : null,
     };
   } catch {
     return { deckService: false, connection: null };
@@ -141,6 +145,9 @@ async function status(origin) {
 }
 
 const isBusy = (chat) => chat.child !== null;
+
+// Whether any chat is running a turn; the web connector doesn't restart then.
+export const hasActiveTurns = () => [...chats.values()].some(isBusy);
 
 function push(chat, event) {
   const entry = { seq: chat.events.length + 1, ...event };

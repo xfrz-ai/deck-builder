@@ -110,8 +110,8 @@ async function main() {
   await cp(join(root, "docs/agent-guide/playbook.md"), join(bundleDir, "playbook.md"));
   await cp(join(root, "out"), join(bundleDir, "web"), {
     recursive: true,
-    // Sample files for tests aren't needed in the app.
-    filter: (source) => !relative(join(root, "out"), source).startsWith("test-data"),
+    // Sample files for tests and the web connector's downloads aren't needed in the app.
+    filter: (source) => !/^(test-data|connector)(\/|\\|$)/.test(relative(join(root, "out"), source)),
   });
 
   const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { version: string };

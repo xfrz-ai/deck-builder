@@ -2,3 +2,15 @@
 # so browsers need the charset to show it correctly.
 /deck-guide.md
   Content-Type: text/markdown; charset=utf-8
+
+# The web connector's downloads (connector/, docs/web-connector.md). Always the
+# latest, and the scripts as text: PowerShell's irm needs text/plain.
+/connector/*
+  Cache-Control: no-store
+  X-Robots-Tag: noindex
+/connector/install.sh
+  Content-Type: text/plain; charset=utf-8
+/connector/install.ps1
+  Content-Type: text/plain; charset=utf-8
+/connector/launcher.cjs
+  Content-Type: text/plain; charset=utf-8

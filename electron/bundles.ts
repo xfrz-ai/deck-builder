@@ -42,7 +42,7 @@ export interface SelectedBundle {
   source: "builtin" | "downloaded";
 }
 
-interface BundleState {
+export interface BundleState {
   current?: number;
   bad: number[];
 }
@@ -101,7 +101,7 @@ export async function verifyBundleDir(dir: string, publicKeyPem: string) {
 // Downloaded bundles
 // ---------------------------------------------------------------------------
 
-async function readState(bundlesDir: string): Promise<BundleState> {
+export async function readState(bundlesDir: string): Promise<BundleState> {
   try {
     const value = JSON.parse(await readFile(join(bundlesDir, "state.json"), "utf8")) as Partial<BundleState>;
     return {
@@ -113,7 +113,7 @@ async function readState(bundlesDir: string): Promise<BundleState> {
   }
 }
 
-async function writeState(bundlesDir: string, state: BundleState) {
+export async function writeState(bundlesDir: string, state: BundleState) {
   await mkdir(bundlesDir, { recursive: true });
   const temporary = join(bundlesDir, `state.${randomUUID()}.tmp`);
   await writeFile(temporary, JSON.stringify(state));
@@ -169,15 +169,16 @@ async function extractZip(zipBytes: Uint8Array, target: string) {
 }
 
 // Unpacks a downloaded bundle, verifies it and makes it the one used from the
-// next start. Keeps the previous download as a fallback.
-export async function installBundle(zipBytes: Uint8Array, options: { bundlesDir: string; publicKey: string; newerThan: number }) {
+// next start. Keeps the previous download as a fallback. maxApi: the newest
+// shellApi the caller can run; the web connector's launcher passes its own.
+export async function installBundle(zipBytes: Uint8Array, options: { bundlesDir: string; publicKey: string; newerThan: number; maxApi?: number }) {
   await mkdir(options.bundlesDir, { recursive: true });
   const incoming = join(options.bundlesDir, `.incoming-${randomUUID()}`);
   try {
     await extractZip(zipBytes, incoming);
     const manifest = await verifyBundleDir(incoming, options.publicKey);
     if (manifest.build <= options.newerThan) throw new Error("The bundle is not newer than the one in use.");
-    if (manifest.shellApi > SHELL_API) throw new Error("The bundle needs a newer app.");
+    if (manifest.shellApi > (options.maxApi ?? SHELL_API)) throw new Error("The bundle needs a newer app.");
 
     const state = await readState(options.bundlesDir);
     if (state.bad.includes(manifest.build)) throw new Error("This bundle failed before.");

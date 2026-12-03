@@ -5,7 +5,7 @@ import { MAX_RENDER_SLIDES, renderPageUrl, RenderUnavailableError, type SlideRen
 import { DeckService, hash } from "./deck-service";
 import { DeckError, errorResult, type DeckSnapshot } from "./deck-document";
 import { idSchema, revisionSchema, saveSchema, createSchema, startWorkSchema, deleteSchema } from "./schemas";
-import { localUrl, type LocalConnection } from "./connection";
+import { appOrigin, localUrl, type LocalConnection } from "./connection";
 import { getPresentationStyle } from "@/lib/layouts/template-styles";
 
 const MAX_BODY = 32 * 1024 * 1024;
@@ -41,8 +41,14 @@ function toolSummary(document: DeckSnapshot, connection: LocalConnection) {
   };
 }
 
-export function createDeckHttpServer(service: DeckService, connection: LocalConnection, options: { renderer?: SlideRenderer } = {}) {
-  const allowedOrigins = new Set([localUrl(connection.appUrl), localUrl(connection.url)]);
+// webOrigins: more online editors allowed to call the service (the web
+// connector's test origins). Every request still needs the token.
+export function createDeckHttpServer(service: DeckService, connection: LocalConnection, options: { renderer?: SlideRenderer; webOrigins?: string[] } = {}) {
+  const allowedOrigins = new Set([
+    appOrigin(connection.appUrl), localUrl(connection.url),
+    ...(connection.renderUrl ? [localUrl(connection.renderUrl)] : []),
+    ...(options.webOrigins ?? []).map(appOrigin),
+  ]);
   const streams = new Set<ServerResponse>();
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");

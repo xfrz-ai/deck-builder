@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FormattedText, toTranscript, ToolLines, useDeckAgentChat } from "@/components/ai/agent-chat";
 import { useLocalDeckSession } from "@/components/editor/local-deck-session";
 import { Button } from "@/components/ui/button";
-import { AI_BRIDGE_ENABLED, requestSlideEdit, type ChatTurn, type SlideChatKind } from "@/lib/ai/bridge-client";
+import { useConnectorGate } from "@/components/connector/connector-dialog";
+import { requestSlideEdit, type ChatTurn, type SlideChatKind } from "@/lib/ai/bridge-client";
 import { getAgentState, isAgentReady, setActiveAgent, type AgentId, type AgentState } from "@/lib/ai/deck-agent-client";
 import {
   checkProposal,
@@ -82,12 +83,9 @@ function useComponentTextMeasure(): TextMeasure {
 }
 
 export function AiChatPanel() {
-  if (!AI_BRIDGE_ENABLED) return null;
-  return <AiChat />;
-}
-
-function AiChat() {
   const [open, setOpen] = useState(false);
+  // On the online editor, Ask AI first checks that AI is set up on this computer.
+  const connector = useConnectorGate();
   // The active agent decides which chat opens; undefined while checking, null
   // when the bridge can't be reached.
   const [agents, setAgents] = useState<AgentState | null | undefined>(undefined);
@@ -139,10 +137,17 @@ function AiChat() {
   return (
     <div data-ai-chat="" className="absolute bottom-3 left-[264px] z-20 flex flex-col items-start gap-2">
       {open ? content : null}
-      <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <Sparkles className="size-4" />
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        disabled={connector.checking}
+        onClick={() => (open ? setOpen(false) : void connector.gate(() => setOpen(true)))}
+      >
+        {connector.checking ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
         Ask AI
       </Button>
+      {connector.dialog}
     </div>
   );
 }

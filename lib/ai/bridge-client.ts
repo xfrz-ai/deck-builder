@@ -1,12 +1,21 @@
-// The local bridge (scripts/ai-bridge.mjs) that runs the user's AI agent
-// (Claude Code or Codex) headless.
-export const AI_BRIDGE_URL =
-  process.env.NEXT_PUBLIC_AI_BRIDGE_URL ?? "http://127.0.0.1:8787";
+import { CONNECTOR_URL } from "@/connector/constants";
+import { AI_CONNECTOR_MODE, connectorHeaders, connectorUnpaired, forgetConnector, NOT_PAIRED_MESSAGE } from "@/lib/ai/connector";
 
-// The bridge only exists on your machine, so AI features are dev-only unless
-// a bridge URL is configured explicitly.
-export const AI_BRIDGE_ENABLED =
-  process.env.NODE_ENV === "development" || Boolean(process.env.NEXT_PUBLIC_AI_BRIDGE_URL);
+// The local bridge (scripts/ai-bridge.mjs) that runs the user's AI agent
+// (Claude Code or Codex) headless: the desktop app's, `npm run ai-bridge` in
+// development, or the web connector's for the online editor, which needs this
+// browser to be paired first (lib/ai/connector.ts).
+export const AI_BRIDGE_URL = AI_CONNECTOR_MODE
+  ? CONNECTOR_URL
+  : process.env.NEXT_PUBLIC_AI_BRIDGE_URL ?? "http://127.0.0.1:8787";
+
+// What to tell the user when the bridge can't be reached.
+export const BRIDGE_DOWN_MESSAGE = AI_CONNECTOR_MODE
+  ? "WKND Deck isn't running on this computer. Use Create with AI to set it up again."
+  : "The AI bridge isn't running. Start it with `npm run ai-bridge` in a separate terminal.";
+export const BRIDGE_OUTDATED_MESSAGE = AI_CONNECTOR_MODE
+  ? "WKND Deck on this computer is out of date. Use Create with AI to update it."
+  : "The AI bridge is out of date. Restart it with `npm run ai-bridge`.";
 
 export type SlideChatKind = "team" | "agenda" | "timeline";
 
@@ -52,21 +61,26 @@ export function describeErrors(labels: ReadonlyMap<string, string>, errors: Reco
 }
 
 async function postToBridge(path: string, body: unknown, signal?: AbortSignal) {
+  if (connectorUnpaired()) throw new Error(NOT_PAIRED_MESSAGE);
   let response: Response;
   try {
     response = await fetch(`${AI_BRIDGE_URL}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...connectorHeaders() },
       body: JSON.stringify(body),
       signal,
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new Error("The AI bridge isn't running. Start it with `npm run ai-bridge` in a separate terminal.");
+    throw new Error(BRIDGE_DOWN_MESSAGE);
   }
   const result = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (response.status === 404) {
-    throw new Error("The AI bridge is out of date. Restart it with `npm run ai-bridge`.");
+    throw new Error(BRIDGE_OUTDATED_MESSAGE);
+  }
+  if (result?.code === "NOT_PAIRED") {
+    forgetConnector();
+    throw new Error(NOT_PAIRED_MESSAGE);
   }
   if (!response.ok || !result) {
     throw new Error(typeof result?.error === "string" ? result.error : `AI bridge error (${response.status}).`);

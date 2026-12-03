@@ -31,6 +31,8 @@ How to build WKND Deck from source, how its parts fit together, and how to relea
 
 The desktop app runs all of this on the user's computer: the web app, the deck service, and an AI bridge that starts the agent. There is no server of ours in between.
 
+The online editor does the same through the **web connector**: a background service the user installs with one command from the editor, which runs its own deck service and AI bridge for that browser. See [web-connector.md](web-connector.md) (Indonesian).
+
 ### Key terms
 
 | Term | Meaning |
@@ -41,6 +43,7 @@ The desktop app runs all of this on the user's computer: the web app, the deck s
 | **Custom slide** | A slide for content no template fits: elements the agent places on the 24×12 brand grid. WKND 3D only. |
 | **Deck service** | A local server (port 8790) that stores Library decks, checks every change and sends live updates to the open editor. |
 | **AI bridge** | A local server (port 8787) that runs Claude Code or Codex for **Create with AI** and **Ask AI**. |
+| **Web connector** | The deck service and AI bridge for the online editor (ports 8795–8797), installed from the editor and paired with the browser. |
 | **Manual slide** | A slide the user edited by hand. Agents don't overwrite it unless the user asks. |
 
 ### The three agents
@@ -88,7 +91,7 @@ The editor's **Ask AI** chat uses the agent chosen in the **AI agent** card.
 
 Notes:
 
-- Ask AI and Create with AI only appear in `npm run dev`, in the desktop app, or when `NEXT_PUBLIC_AI_BRIDGE_URL` is set.
+- Ask AI and Create with AI use the local bridge in `npm run dev`, in the desktop app, and when `NEXT_PUBLIC_AI_BRIDGE_URL` is set. A production build without it (the online editor) uses the web connector instead; `NEXT_PUBLIC_AI_CONNECTOR=1` does the same in `npm run dev`.
 - Choose the model in the **AI agent** card (the **Model** dropdown under the active agent). `AI_BRIDGE_MODEL=sonnet npm run ai-bridge` sets a Claude Code model for when the dropdown says **Default**. Set the port with `AI_BRIDGE_PORT`.
 - **Restart the bridge after editing [scripts/ai-bridge.mjs](../scripts/ai-bridge.mjs).** An old bridge answers `Not found.`
 
@@ -111,8 +114,9 @@ Notes:
 | `npm run desktop:quick` | Open the desktop app with the last web build |
 | `npm run desktop:package` | Package the desktop app for this OS (`.dmg` or Windows installer) |
 | `npm run desktop:release-bundle` | Zip the update bundle and write `latest.json` |
-| `npm run preview` | Build, then serve `./out` locally with `wrangler dev` |
-| `npm run deploy` | Build and deploy the web app to Cloudflare Workers |
+| `npm run connector:build` | Build and sign the web connector bundle into `./out/connector` (after `npm run build`) |
+| `npm run preview` | Build the web app and connector, then serve `./out` locally with `wrangler dev` |
+| `npm run deploy` | Build the web app and connector, then deploy to Cloudflare Workers |
 
 ## Tests
 
@@ -122,6 +126,7 @@ Notes:
 | `npm run test:deck-agent:e2e -- --library` | Library discovery and live building in an isolated Chrome |
 | `npm run test:import` | PowerPoint import |
 | `npm run test:desktop` | Desktop bundle verification and update install |
+| `npm run test:connector` | Web connector: pairing, the bridge in connector mode, render site and picture cache |
 
 ## Project structure
 
@@ -155,6 +160,7 @@ lib/
   deck-service/         Local deck service, file repository and slide rendering
   local-deck/           Browser client for the deck service and live sessions
 electron/               Desktop app: shell, engine, updater, signed bundles
+connector/              Web connector: launcher and the service it runs
 scripts/                AI bridge, deck service, MCP server, CLI, agent launchers,
                         desktop build and release
 skills/wknd-deck/       Skill for the CLI agent (SKILL.md + references)
@@ -209,17 +215,18 @@ When no template fits, the CLI agent can build a custom slide: elements in slots
 
 **Desktop app.** The installed app is a small shell that loads a signed bundle with the web app, deck service, AI bridge, MCP server and CLI. New templates and fixes reach users as bundle updates, without a new download. How to build, sign and release a bundle, and how to look after the signing key, is in [desktop-app.md](desktop-app.md) (Indonesian).
 
-**Web app.** The static export is served by a Cloudflare Worker using [Static Assets](https://developers.cloudflare.com/workers/static-assets/), configured in [wrangler.jsonc](../wrangler.jsonc).
+**Web app.** The static export is served by a Cloudflare Worker using [Static Assets](https://developers.cloudflare.com/workers/static-assets/), configured in [wrangler.jsonc](../wrangler.jsonc). The deploy also publishes a new web connector bundle under `/connector/`, signed with the desktop bundle key, so it needs that key on the machine ([web-connector.md](web-connector.md)).
 
 ```bash
 npx wrangler login   # first time only
+npx wrangler whoami  # check the account before deploying
 npm run preview      # build, then run locally with wrangler dev
 npm run deploy       # build, then deploy to Cloudflare
 ```
 
 To deploy on every push instead, go to **Workers & Pages → Create → Import a repository** in the Cloudflare dashboard, select this repo and set:
 
-- **Build command:** `npm run build`
+- **Build command:** `npm run build && npm run connector:build` (the build needs the signing key, see above)
 - **Deploy command:** `npx wrangler deploy`
 
 ## Other docs
@@ -231,5 +238,6 @@ To deploy on every push instead, go to **Workers & Pages → Create → Import a
 | [DECK-GUIDE.md](../DECK-GUIDE.md) | An outside AI chat writing a deck spec to paste into **Import**. Served by the web app at `/deck-guide.md`. |
 | [local-deck-agent.md](local-deck-agent.md) | Running the deck service and MCP agents from source (Indonesian) |
 | [desktop-app.md](desktop-app.md) | How the desktop app is built, updated and released (Indonesian) |
+| [web-connector.md](web-connector.md) | AI in the online editor: the connector, pairing, updates and removal (Indonesian) |
 | [deck-spec/example-proposal.json](deck-spec/example-proposal.json) | A full example spec, used by the end-to-end test |
 | [icebox.md](icebox.md) | Feature ideas that are deliberately on hold (Indonesian) |
