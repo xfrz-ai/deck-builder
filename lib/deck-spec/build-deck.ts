@@ -233,7 +233,10 @@ function applyStaticFields(
     const fieldPath = `${path}.${key}`;
     if (field.type === "text") applyText(field, field.element, value, fieldPath);
     else if (field.type === "image") applyImage(field, field.element, value, fieldPath);
-    else if (field.type === "choice") {
+    else if (field.type === "data") {
+      // The layout's arrange step reads and checks it.
+      if (field.required && (value === undefined || value === null)) context.errors.push({ path: fieldPath, message: "This field is required." });
+    } else if (field.type === "choice") {
       choices[key] = field.default;
       if (value === undefined || value === null) continue;
       if (field.values.includes(value as string | number)) choices[key] = value as string | number;
@@ -266,8 +269,10 @@ function applyStaticFields(
         }
         for (const [itemKeyName, itemField] of Object.entries(field.fields)) {
           const suffix = withKey(itemField.element);
-          if (itemField.type === "text") applyText(itemField, suffix, item[itemKeyName], `${itemPath}.${itemKeyName}`);
-          else applyImage(itemField, suffix, item[itemKeyName], `${itemPath}.${itemKeyName}`);
+          // Elements removed with an item's field are named per item too.
+          const keyed = itemField.type === "text" && itemField.removeWith ? { ...itemField, removeWith: itemField.removeWith.map(withKey) } : itemField;
+          if (keyed.type === "text") applyText(keyed, suffix, item[itemKeyName], `${itemPath}.${itemKeyName}`);
+          else applyImage(keyed, suffix, item[itemKeyName], `${itemPath}.${itemKeyName}`);
         }
       }
     }

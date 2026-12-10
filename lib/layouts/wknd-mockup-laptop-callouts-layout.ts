@@ -1,4 +1,5 @@
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import type { StaticArrangeContext } from "@/lib/deck-spec/static-layouts";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   createLayoutPill,
@@ -13,6 +14,7 @@ import {
   LAYOUT_GRID,
 } from "@/lib/layouts/layout-grid";
 import { createLayoutText } from "@/lib/layouts/layout-text";
+import { estimateComponentText } from "@/lib/text/component-text";
 import type { ImageElement, SlideElement } from "@/types/presentation";
 
 const ID = "wknd-mockup-laptop-callouts";
@@ -41,12 +43,18 @@ const BADGE_SIZE = 40;
 const TAG_HEIGHT = 34;
 const BODY_LINE_HEIGHT = 1.6;
 
+// By slot: 1–2 sit left (top, bottom), 3–4 right. They are numbered in
+// reading order: left top, right top, left bottom, right bottom.
 const CALLOUTS = [
-  { tag: "Lorem", tagWidth: 78, title: "Lorem ipsum dolor" },
-  { tag: "Ipsum", tagWidth: 76, title: "Sit amet consectetur" },
-  { tag: "Dolor", tagWidth: 72, title: "Adipiscing elit sed" },
-  { tag: "Sit amet", tagWidth: 92, title: "Eiusmod tempor" },
+  { tag: "Lorem", title: "Lorem ipsum dolor" },
+  { tag: "Dolor", title: "Adipiscing elit sed" },
+  { tag: "Ipsum", title: "Sit amet consectetur" },
+  { tag: "Sit amet", title: "Eiusmod tempor" },
 ] as const;
+export const LAPTOP_CALLOUT_ORDER = ["1", "3", "2", "4"] as const;
+// Matches the deck spec's pill padding, so the template's tags are sized
+// the way filled ones are.
+const TAG_PADDING = 48;
 
 const CALLOUT_BODY =
   "Lorem ipsum dolor sit amet, consectetur adipiscing elit sed do.";
@@ -114,13 +122,13 @@ function createNumberDot({
   ];
 }
 
-// Callouts 1–2 sit left (top, bottom), 3–4 right.
 function createCallout(
   callout: (typeof CALLOUTS)[number],
   index: number,
 ): SlideElement[] {
   const id = `${ID}-callout-${index + 1}`;
-  const number = String(index + 1).padStart(2, "0");
+  const order = LAPTOP_CALLOUT_ORDER.indexOf(String(index + 1) as (typeof LAPTOP_CALLOUT_ORDER)[number]);
+  const number = String(order + 1).padStart(2, "0");
   const isLeft = index < 2;
   const cardX = isLeft ? gridX(1) : CONTENT_RIGHT - CARD_WIDTH;
   const cardY = CARD_ROWS[index % 2];
@@ -178,7 +186,7 @@ function createCallout(
       text: callout.tag,
       x: contentX + BADGE_SIZE + 12,
       y: cardY + CARD_PADDING + (BADGE_SIZE - TAG_HEIGHT) / 2,
-      width: callout.tagWidth,
+      width: Math.ceil(estimateComponentText(callout.tag, 16)) + TAG_PADDING,
       height: TAG_HEIGHT,
       fontSize: 16,
     }),
@@ -269,3 +277,13 @@ export const WKND_MOCKUP_LAPTOP_CALLOUTS_LAYOUT: SlideLayoutDefinition = {
     ],
   },
 };
+
+// Deck spec: two callouts take the middle row, one each side, level with
+// the laptop's centre.
+export function arrangeLaptopCallouts({ elements, has, id }: StaticArrangeContext) {
+  if (has("callout-2-title")) return;
+  const shift = (CARD_ROWS[1] - CARD_ROWS[0]) / 2;
+  for (const [key, element] of elements) {
+    if (key.startsWith(id("callout-1-")) || key.startsWith(id("callout-3-"))) elements.set(key, { ...element, y: element.y + shift });
+  }
+}

@@ -1,4 +1,5 @@
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import type { StaticArrangeContext } from "@/lib/deck-spec/static-layouts";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   createLayoutObject,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/layouts/layout-elements";
 import { gridX } from "@/lib/layouts/layout-grid";
 import { createLayoutText } from "@/lib/layouts/layout-text";
+import { componentTextLines, estimateComponentText, measureForLayout, type MeasureComponentText } from "@/lib/text/component-text";
 import type { ShapeElement, SlideElement } from "@/types/presentation";
 
 const ID = "wknd-mockup-phone-regression";
@@ -21,33 +23,54 @@ const BEFORE_X = 756;
 const AFTER_X = 1386;
 const MARKER_SIZE = 40;
 const CHECK_SIZE = 24;
+const LIST_SIZE = 22;
 const LIST_LINE_HEIGHT = 1.36;
+const LIST_TOP = 490;
+const LIST_GAP = 20;
+const LIST_TEXT = { x: gridX(1) + 38, width: 450 };
+// Each fix is up to two lines; the list stacks them by their real length.
+const LIST_MAX_LINES = 2;
+const LABEL_SIZE = 19;
+const LABEL_PADDING = 20;
+const PILL_PADDING = 48;
 
 // Regions on the 360×740 phone source, with the marker placed at each one's
-// top-right corner.
+// top-right corner. The fixes refer to them in order.
 const FIXES = [
   {
-    text: "Header respects the safe area on notched devices",
-    lines: 2,
-    y: 490,
+    text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit",
     region: { x: 13, y: 54, width: 334, height: 65 },
     marker: { x: 365, y: 56 },
   },
   {
-    text: "Hero image compressed: 3.8s → 1.1s",
-    lines: 1,
-    y: 570,
+    text: "Sed do eiusmod tempor incididunt",
     region: { x: 13, y: 125, width: 357, height: 305 },
     marker: { x: 365, y: 137 },
   },
   {
-    text: "CTA fully visible on iPhone SE",
-    lines: 1,
-    y: 620,
+    text: "Ut labore et dolore magna aliqua",
     region: { x: 28, y: 623, width: 328, height: 67 },
     marker: { x: 352, y: 627 },
   },
 ] as const;
+
+const fixLines = (text: string, measure: MeasureComponentText) =>
+  componentTextLines({ text, width: LIST_TEXT.width, fontSize: LIST_SIZE, fontWeight: 400, letterSpacing: 0 }, measure);
+
+// The top of each fix in the checklist, one under the other.
+function stackFixes(texts: readonly string[], measure: MeasureComponentText) {
+  let y = LIST_TOP;
+  return texts.map((text) => {
+    const top = y;
+    y += Math.round(Math.min(LIST_MAX_LINES, fixLines(text, measure)) * LIST_SIZE * LIST_LINE_HEIGHT + LIST_GAP);
+    return top;
+  });
+}
+
+const FIX_TOPS = stackFixes(FIXES.map((fix) => fix.text), estimateComponentText);
+
+const labelWidth = (text: string, measure: MeasureComponentText) =>
+  Math.ceil(measureForLayout(measure, text, LABEL_SIZE, 600)) + LABEL_PADDING * 2;
 
 // A point on the phone source, placed on the phone at `phoneX`.
 function onPhone(phoneX: number, point: { x: number; y: number }) {
@@ -122,9 +145,9 @@ function createVersionLabel(
   id: string,
   text: string,
   x: number,
-  width: number,
   fill: string,
 ): SlideElement[] {
+  const width = labelWidth(text, estimateComponentText);
   const y = 149;
   const height = 41;
 
@@ -146,7 +169,7 @@ function createVersionLabel(
       y,
       width,
       height,
-      fontSize: 19,
+      fontSize: LABEL_SIZE,
       fontWeight: 600,
       align: "center",
       verticalAlign: "middle",
@@ -158,7 +181,8 @@ function createVersionLabel(
 function createFix(fix: (typeof FIXES)[number], index: number): SlideElement[] {
   const id = `${ID}-fix-${index + 1}`;
   const regionOrigin = onPhone(BEFORE_X, fix.region);
-  const iconY = fix.y + 3;
+  const top = FIX_TOPS[index];
+  const iconY = top + 3;
 
   return [
     // Checklist item on the left.
@@ -189,12 +213,11 @@ function createFix(fix: (typeof FIXES)[number], index: number): SlideElement[] {
     createLayoutText({
       id: `${id}-text`,
       text: fix.text,
-      x: gridX(1) + 38,
-      y: fix.y,
-      width: 450,
+      ...LIST_TEXT,
+      y: top,
       // Konva drops a line that overflows the box by even a fraction.
-      height: Math.ceil(fix.lines * 22 * LIST_LINE_HEIGHT) + 2,
-      fontSize: 22,
+      height: Math.ceil(LIST_MAX_LINES * LIST_SIZE * LIST_LINE_HEIGHT) + 2,
+      fontSize: LIST_SIZE,
       lineHeight: LIST_LINE_HEIGHT,
     }),
     // Dashed region and numbered marker on the "before" phone.
@@ -258,17 +281,17 @@ export const WKND_MOCKUP_PHONE_REGRESSION_LAYOUT: SlideLayoutDefinition = {
       ...createFrameElements(ID),
       ...createLayoutPill({
         id: `${ID}-pill`,
-        text: "Regression",
+        text: "Lorem ipsum",
         x: gridX(1),
         y: 108,
-        width: 155,
+        width: Math.ceil(estimateComponentText("Lorem ipsum", 22)) + PILL_PADDING,
         height: 46,
         fontSize: 22,
       }),
       {
         ...createLayoutText({
           id: `${ID}-title`,
-          text: "Fixed in v2.4.1.",
+          text: "Lorem ipsum dolor.",
           x: gridX(1),
           y: 173,
           width: 640,
@@ -281,7 +304,7 @@ export const WKND_MOCKUP_PHONE_REGRESSION_LAYOUT: SlideLayoutDefinition = {
       },
       createLayoutText({
         id: `${ID}-subtitle`,
-        text: "Three issues from Sprint 12 verified on device after the fix build.",
+        text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit sed do eiusmod.",
         x: gridX(1),
         y: 275,
         width: 480,
@@ -292,16 +315,14 @@ export const WKND_MOCKUP_PHONE_REGRESSION_LAYOUT: SlideLayoutDefinition = {
       }),
       ...createVersionLabel(
         `${ID}-before-label`,
-        "Before · v2.4.0",
+        "Before · v1.0",
         BEFORE_X,
-        189,
         WKND_COLORS.orange,
       ),
       ...createVersionLabel(
         `${ID}-after-label`,
-        "After · v2.4.1",
+        "After · v1.1",
         AFTER_X,
-        166,
         WKND_COLORS.blue,
       ),
       // Arrow from before to after: a shaft and two head strokes.
@@ -312,3 +333,31 @@ export const WKND_MOCKUP_PHONE_REGRESSION_LAYOUT: SlideLayoutDefinition = {
     ],
   },
 };
+
+// Deck spec: the version labels fit their text, and the fixes stack by
+// their length.
+export function arrangePhoneRegression({ elements, has, id, measure }: StaticArrangeContext) {
+  for (const key of ["before-label", "after-label"]) {
+    const text = elements.get(id(`${key}-text`));
+    const background = elements.get(id(`${key}-background`));
+    if (text?.type !== "text" || !background) continue;
+    const width = labelWidth(text.text, measure);
+    elements.set(text.id, { ...text, width });
+    elements.set(background.id, { ...background, width });
+  }
+  const used = FIXES.map((_, index) => index + 1).filter((n) => has(`fix-${n}-text`));
+  const texts = used.map((n) => {
+    const element = elements.get(id(`fix-${n}-text`));
+    return element?.type === "text" ? element.text : "";
+  });
+  stackFixes(texts, measure).forEach((top, index) => {
+    const n = used[index];
+    const move = (suffix: string, y: number) => {
+      const element = elements.get(id(`fix-${n}-${suffix}`));
+      if (element) elements.set(element.id, { ...element, y });
+    };
+    move("text", top);
+    move("check-circle", top + 3);
+    move("check-glyph", top + 3);
+  });
+}

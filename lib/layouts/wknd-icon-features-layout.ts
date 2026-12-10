@@ -1,4 +1,5 @@
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import type { StaticArrangeContext } from "@/lib/deck-spec/static-layouts";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   createLayoutObject,
@@ -8,7 +9,7 @@ import {
 } from "@/lib/layouts/layout-elements";
 import { gridWidth, gridX } from "@/lib/layouts/layout-grid";
 import { createLayoutText } from "@/lib/layouts/layout-text";
-import { createTwoToneTitle } from "@/lib/layouts/layout-two-tone-title";
+import { arrangeTwoToneTitle, createTwoToneTitle } from "@/lib/layouts/layout-two-tone-title";
 import type { SlideElement } from "@/types/presentation";
 
 const ID = "wknd-icon-features";
@@ -20,6 +21,8 @@ const PHOTO = { x: gridX(9), y: 372, width: gridWidth(8), height: 588 };
 const ICON_SIZE = 112;
 const ITEM_ROWS = [430, 680];
 const ITEM_TEXT_WIDTH = gridWidth(6);
+// One centred line between the frame's header and the star.
+const TITLE = { align: "center", fontSize: 104, x: 960 } as const;
 
 interface IconItem {
   key: string;
@@ -100,9 +103,7 @@ export const WKND_ICON_FEATURES_LAYOUT: SlideLayoutDefinition = {
         id: `${ID}-title`,
         highlight: "Lorem",
         rest: "Ipsum Dolor",
-        fontSize: 104,
-        align: "center",
-        x: 960,
+        ...TITLE,
         y: 120,
       }),
       createLayoutText({
@@ -128,3 +129,7 @@ export const WKND_ICON_FEATURES_LAYOUT: SlideLayoutDefinition = {
     ],
   },
 };
+
+// Deck spec: the two-tone title is placed for its new text.
+export const arrangeIconFeatures: (context: StaticArrangeContext) => void =
+  arrangeTwoToneTitle({ ...TITLE, maxWidth: gridWidth(16) });

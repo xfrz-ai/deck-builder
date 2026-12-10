@@ -60,6 +60,11 @@ function describeStaticFields(fields: Record<string, StaticField>, slide: Slide,
   const described: Record<string, CatalogField> = {};
   const example: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(fields)) {
+    if (field.type === "data") {
+      described[key] = { ...field.catalog, required: Boolean(field.required), description: field.description };
+      if (field.example !== undefined) example[key] = field.example;
+      continue;
+    }
     if (field.type === "choice") {
       // Look options change how the slide looks, not what it says.
       described[key] = { type: typeof field.default === "number" ? "number" : "string", enum: field.values, default: field.default, required: false, ...(LOOK_FIELDS.includes(key) ? { look: true } : {}), description: field.description };

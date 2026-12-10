@@ -17,6 +17,7 @@ export const LAYOUT_SHAPES = {
   "text-only": "Text without photos",
   table: "Rows and columns of data",
   diagram: "A chart of people or phases: org charts, roads, steps, roadmaps",
+  device: "A laptop or phone mockup showing a screen",
 } as const;
 
 export type LayoutShape = keyof typeof LAYOUT_SHAPES;
@@ -57,6 +58,18 @@ export const SHAPES_BY_LAYOUT: Record<string, readonly LayoutShape[]> = {
   "wknd-stats": ["numbers", "two-column", "three-column", "four-column", "text-only"],
   "wknd-testimonial": ["quote", "statement"],
   "wknd-before-after": ["two-column", "cards", "numbers", "text-only"],
+  "wknd-icon-features": ["text-image", "grid"],
+  "wknd-icon-list": ["list", "text-only"],
+  "wknd-sow-modules": ["cards", "numbers"],
+  "wknd-sow-overview": ["cards", "numbers"],
+  "wknd-image-split": ["text-image", "statement"],
+  "wknd-mockup-laptop": ["device", "cards"],
+  "wknd-mockup-laptop-callouts": ["device", "cards"],
+  "wknd-mockup-laptop-website": ["device", "text-image"],
+  "wknd-mockup-phone": ["device", "table"],
+  "wknd-mockup-phone-qa": ["device", "list", "cards"],
+  "wknd-mockup-phone-regression": ["device", "list"],
+  "wknd-mockup-phone-shipped": ["device", "numbers"],
   "wknd-thank-you": ["statement"],
   "wknd-questions": ["statement", "two-column", "three-column"],
   "wknd-journal-cover": ["statement"],

@@ -1,4 +1,5 @@
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import type { StaticArrangeContext } from "@/lib/deck-spec/static-layouts";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   createLayoutObject,
@@ -8,7 +9,7 @@ import {
 } from "@/lib/layouts/layout-elements";
 import { gridWidth, gridX } from "@/lib/layouts/layout-grid";
 import { createLayoutText } from "@/lib/layouts/layout-text";
-import { createTwoToneTitle } from "@/lib/layouts/layout-two-tone-title";
+import { arrangeTwoToneTitle, createTwoToneTitle } from "@/lib/layouts/layout-two-tone-title";
 import type { SlideElement } from "@/types/presentation";
 
 const ID = "wknd-icon-list";
@@ -21,6 +22,8 @@ const ICON_SIZE = 96;
 const TITLE_X = LIST.x + ICON_SIZE + 20;
 const BODY_X = gridX(8);
 const BODY_WIDTH = LIST.x + LIST.width - BODY_X;
+// One line from column 1, clear of the D on the right.
+const TITLE = { align: "left", fontSize: 96, x: gridX(1) } as const;
 
 interface ListRow {
   icon: string;
@@ -131,9 +134,7 @@ export const WKND_ICON_LIST_LAYOUT: SlideLayoutDefinition = {
         id: `${ID}-title`,
         highlight: "Lorem",
         rest: "Ipsum Dolor",
-        fontSize: 96,
-        align: "left",
-        x: gridX(1),
+        ...TITLE,
         y: 112,
       }),
       createLayoutText({
@@ -154,3 +155,13 @@ export const WKND_ICON_LIST_LAYOUT: SlideLayoutDefinition = {
     ],
   },
 };
+
+const arrangeTitle = arrangeTwoToneTitle({ ...TITLE, maxWidth: gridWidth(18) });
+
+// Deck spec: places the two-tone title, and with fewer rows drops the rules
+// below the last one, so the list still ends on a rule.
+export function arrangeIconList(context: StaticArrangeContext) {
+  arrangeTitle(context);
+  const rows = ROWS.filter((_, index) => context.has(`row-${index + 1}-title`)).length;
+  for (let index = rows + 1; index <= ROWS.length; index++) context.elements.delete(context.id(`rule-${index + 1}`));
+}

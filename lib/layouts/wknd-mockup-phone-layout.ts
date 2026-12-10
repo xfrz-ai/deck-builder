@@ -1,4 +1,5 @@
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import type { StaticArrangeContext } from "@/lib/deck-spec/static-layouts";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   createLayoutObject,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/layouts/layout-elements";
 import { gridX, LAYOUT_GRID } from "@/lib/layouts/layout-grid";
 import { createLayoutText } from "@/lib/layouts/layout-text";
+import { estimateComponentText, measureForLayout, type MeasureComponentText } from "@/lib/text/component-text";
 import type { ImageElement, SlideElement } from "@/types/presentation";
 
 const ID = "wknd-mockup-phone";
@@ -29,8 +31,13 @@ const ROW_HEIGHT = 75;
 const ICON_SIZE = 32;
 const COLUMN_PITCH = 152;
 // Device columns are centred, the last one 110px in from the card's edge.
-const FIRST_COLUMN_CENTER = CONTENT_WIDTH - 110 - 4 * COLUMN_PITCH;
+const LAST_COLUMN_CENTER = CONTENT_WIDTH - 110;
 const DIVIDER_COLOR = "#EDE6D6";
+const NAME_SIZE = 22;
+const HEADER_SIZE = 18;
+const LEGEND_SIZE = 19;
+const LEGEND_ICON = 22;
+const PILL_PADDING = 48;
 
 const STATUS = {
   pass: { fill: WKND_COLORS.blue, glyph: "✓", color: WKND_COLORS.white },
@@ -38,28 +45,34 @@ const STATUS = {
   minor: { fill: WKND_COLORS.yellow, glyph: "!", color: WKND_COLORS.black },
 } as const;
 
-type Status = keyof typeof STATUS;
+export const MATRIX_STATUSES = ["pass", "fail", "minor"] as const;
+type Status = (typeof MATRIX_STATUSES)[number];
+export const MATRIX_MIN_DEVICES = 2;
+export const MATRIX_MAX_DEVICES = 5;
+export const MATRIX_MAX_TESTS = 6;
 
-const DEVICES = ["iPhone 15", "iPhone SE", "Pixel 8", "Galaxy S24", "iPad Air"];
+export interface MatrixLabels {
+  testCase: string;
+  pass: string;
+  fail: string;
+  minor: string;
+}
 
-const TESTS: readonly { name: string; results: readonly Status[] }[] = [
-  { name: "Login & OTP", results: ["pass", "pass", "pass", "pass", "pass"] },
-  { name: "Checkout flow", results: ["pass", "fail", "pass", "minor", "pass"] },
-  {
-    name: "Push notifications",
-    results: ["pass", "pass", "minor", "pass", "pass"],
-  },
-  { name: "Dark mode", results: ["pass", "pass", "pass", "pass", "minor"] },
-  { name: "Offline mode", results: ["minor", "fail", "pass", "pass", "pass"] },
-  { name: "Deep links", results: ["pass", "pass", "pass", "fail", "pass"] },
+export interface MatrixTest {
+  name: string;
+  results: readonly Status[];
+}
+
+export const MATRIX_DEFAULT_LABELS: MatrixLabels = { testCase: "Test case", pass: "Pass", fail: "Fail", minor: "Minor issue" };
+export const MATRIX_DEFAULT_DEVICES = ["Lorem", "Ipsum", "Dolor", "Sit amet", "Consectetur"];
+export const MATRIX_DEFAULT_TESTS: readonly MatrixTest[] = [
+  { name: "Lorem ipsum", results: ["pass", "pass", "pass", "pass", "pass"] },
+  { name: "Dolor sit amet", results: ["pass", "fail", "pass", "minor", "pass"] },
+  { name: "Consectetur", results: ["pass", "pass", "minor", "pass", "pass"] },
+  { name: "Adipiscing elit", results: ["pass", "pass", "pass", "pass", "minor"] },
+  { name: "Sed do eiusmod", results: ["minor", "fail", "pass", "pass", "pass"] },
+  { name: "Tempor", results: ["pass", "pass", "pass", "fail", "pass"] },
 ];
-
-// Legend entries, with x offsets from the legend's left edge.
-const LEGEND = [
-  { status: "pass", label: "Pass", x: 20 },
-  { status: "fail", label: "Fail", x: 117 },
-  { status: "minor", label: "Minor issue", x: 204 },
-] as const;
 
 const phone: ImageElement = {
   id: `${ID}-phone`,
@@ -134,10 +147,18 @@ function createStatusIcon(
   ];
 }
 
-function createLegend(): SlideElement[] {
+// Legend entries side by side, each as wide as its label.
+function createLegend(labels: MatrixLabels, measure: MeasureComponentText): SlideElement[] {
   const top = 237;
   const height = 46;
-  const iconSize = 22;
+  let x = 20;
+  const items = MATRIX_STATUSES.map((status) => {
+    const labelWidth = Math.ceil(measureForLayout(measure, labels[status], LEGEND_SIZE));
+    const item = { status, label: labels[status], x, labelWidth };
+    x += LEGEND_ICON + 9 + labelWidth + 24;
+    return item;
+  });
+  const last = items[items.length - 1];
 
   return [
     createLayoutShape({
@@ -145,27 +166,27 @@ function createLegend(): SlideElement[] {
       shapeType: "roundedRectangle",
       x: CONTENT_X,
       y: top,
-      width: 356,
+      width: last.x + LEGEND_ICON + 9 + last.labelWidth + 20,
       height,
       cornerRadius: height / 2,
       fill: WKND_COLORS.cream,
     }),
-    ...LEGEND.flatMap((item) => [
+    ...items.flatMap((item) => [
       ...createStatusIcon(
         `${ID}-legend-${item.status}`,
         item.status,
         CONTENT_X + item.x,
-        top + (height - iconSize) / 2,
-        iconSize,
+        top + (height - LEGEND_ICON) / 2,
+        LEGEND_ICON,
       ),
       createLayoutText({
         id: `${ID}-legend-${item.status}-label`,
         text: item.label,
-        x: CONTENT_X + item.x + iconSize + 9,
+        x: CONTENT_X + item.x + LEGEND_ICON + 9,
         y: top,
-        width: 120,
+        width: item.labelWidth + 8,
         height,
-        fontSize: 19,
+        fontSize: LEGEND_SIZE,
         verticalAlign: "middle",
         color: WKND_COLORS.muted,
       }),
@@ -173,15 +194,19 @@ function createLegend(): SlideElement[] {
   ];
 }
 
-function columnCenter(index: number) {
-  return CONTENT_X + FIRST_COLUMN_CENTER + index * COLUMN_PITCH;
+// Columns line up from the right, so fewer devices leave a wider name column.
+function columnCenter(index: number, count: number) {
+  return CONTENT_X + LAST_COLUMN_CENTER - (count - 1 - index) * COLUMN_PITCH;
 }
 
-function createMatrix(): SlideElement[] {
+const rowX = CONTENT_X + CARD_PADDING;
+const nameWidth = (count: number) => Math.round(columnCenter(0, count) - COLUMN_PITCH / 2 - rowX - 8);
+
+function createMatrix(devices: readonly string[], tests: readonly MatrixTest[], labels: MatrixLabels): SlideElement[] {
   const rowsTop = CARD_TOP + HEADER_HEIGHT;
-  const cardHeight = HEADER_HEIGHT + TESTS.length * ROW_HEIGHT + 16;
-  const rowX = CONTENT_X + CARD_PADDING;
+  const cardHeight = HEADER_HEIGHT + tests.length * ROW_HEIGHT + 16;
   const rowWidth = CONTENT_WIDTH - CARD_PADDING * 2;
+  const count = devices.length;
 
   return [
     createLayoutShape({
@@ -196,30 +221,30 @@ function createMatrix(): SlideElement[] {
     }),
     createLayoutText({
       id: `${ID}-header-test`,
-      text: "Test case",
+      text: labels.testCase,
       x: rowX,
       y: CARD_TOP,
-      width: 240,
+      width: nameWidth(count),
       height: HEADER_HEIGHT,
-      fontSize: 18,
+      fontSize: HEADER_SIZE,
       verticalAlign: "middle",
       color: WKND_COLORS.muted,
     }),
-    ...DEVICES.map((device, index) =>
+    ...devices.map((device, index) =>
       createLayoutText({
         id: `${ID}-header-device-${index + 1}`,
         text: device,
-        x: columnCenter(index) - COLUMN_PITCH / 2,
+        x: columnCenter(index, count) - COLUMN_PITCH / 2,
         y: CARD_TOP,
         width: COLUMN_PITCH,
         height: HEADER_HEIGHT,
-        fontSize: 18,
+        fontSize: HEADER_SIZE,
         align: "center",
         verticalAlign: "middle",
         color: WKND_COLORS.muted,
       }),
     ),
-    ...TESTS.flatMap((test, rowIndex) => {
+    ...tests.flatMap((test, rowIndex) => {
       const id = `${ID}-row-${rowIndex + 1}`;
       const top = rowsTop + rowIndex * ROW_HEIGHT;
 
@@ -238,9 +263,9 @@ function createMatrix(): SlideElement[] {
           text: test.name,
           x: rowX,
           y: top,
-          width: 320,
+          width: nameWidth(count),
           height: ROW_HEIGHT,
-          fontSize: 22,
+          fontSize: NAME_SIZE,
           fontWeight: 600,
           verticalAlign: "middle",
         }),
@@ -248,7 +273,7 @@ function createMatrix(): SlideElement[] {
           createStatusIcon(
             `${id}-result-${columnIndex + 1}`,
             status,
-            columnCenter(columnIndex) - ICON_SIZE / 2,
+            columnCenter(columnIndex, count) - ICON_SIZE / 2,
             top + (ROW_HEIGHT - ICON_SIZE) / 2,
             ICON_SIZE,
           ),
@@ -256,6 +281,50 @@ function createMatrix(): SlideElement[] {
       ];
     }),
   ];
+}
+
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+// Deck spec: draws the legend and the matrix from `devices`, `tests` and
+// `labels`, and reports text that doesn't fit its column.
+export function arrangePhoneMatrix({ content, elements, error, id, measure }: StaticArrangeContext) {
+  const labels = { ...MATRIX_DEFAULT_LABELS };
+  if (content.labels !== undefined) {
+    if (typeof content.labels !== "object" || content.labels === null || Array.isArray(content.labels)) error("labels", "Use an object with testCase, pass, fail and minor.");
+    else for (const key of Object.keys(labels) as (keyof MatrixLabels)[]) {
+      const value = (content.labels as Record<string, unknown>)[key];
+      if (nonEmpty(value)) labels[key] = value.trim();
+    }
+  }
+  const { devices, tests } = content;
+  if (devices === undefined || tests === undefined) return;
+  if (!Array.isArray(devices) || devices.length < MATRIX_MIN_DEVICES || devices.length > MATRIX_MAX_DEVICES || !devices.every(nonEmpty)) {
+    error("devices", `Use an array of ${MATRIX_MIN_DEVICES}–${MATRIX_MAX_DEVICES} device names.`);
+    return;
+  }
+  const names = devices.map((device) => device.trim());
+  names.forEach((device, index) => {
+    if (measureForLayout(measure, device, HEADER_SIZE) > COLUMN_PITCH - 12) error(`devices[${index}]`, "Too long for its column: about 14 characters fit. Shorten it.");
+  });
+  if (!Array.isArray(tests) || tests.length < 1 || tests.length > MATRIX_MAX_TESTS) {
+    error("tests", `Use an array of 1–${MATRIX_MAX_TESTS} test cases${Array.isArray(tests) ? `; got ${tests.length}` : ""}.`);
+    return;
+  }
+  const read: MatrixTest[] = [];
+  tests.forEach((test, index) => {
+    const path = `tests[${index}]`;
+    const { name, results } = (typeof test === "object" && test !== null ? test : {}) as Record<string, unknown>;
+    if (!nonEmpty(name)) error(`${path}.name`, "This field is required.");
+    else if (measureForLayout(measure, name.trim(), NAME_SIZE, 600) > nameWidth(names.length)) error(`${path}.name`, `Too long for the name column with ${names.length} devices. Shorten it.`);
+    const valid = Array.isArray(results) && results.length === names.length && results.every((result) => MATRIX_STATUSES.includes(result as Status));
+    if (!valid) error(`${path}.results`, `Use an array of ${names.length} results, one per device, each ${MATRIX_STATUSES.join(", ")}.`);
+    if (nonEmpty(name) && valid) read.push({ name: name.trim(), results: results as Status[] });
+  });
+  if (read.length !== tests.length) return;
+  for (const key of [...elements.keys()]) {
+    if (["legend", "card", "header-test", "header-device-", "row-"].some((prefix) => key.startsWith(id(prefix)))) elements.delete(key);
+  }
+  for (const element of [...createLegend(labels, measure), ...createMatrix(names, read, labels)]) elements.set(element.id, element);
 }
 
 export const WKND_MOCKUP_PHONE_LAYOUT: SlideLayoutDefinition = {
@@ -272,10 +341,10 @@ export const WKND_MOCKUP_PHONE_LAYOUT: SlideLayoutDefinition = {
       createW(),
       ...createLayoutPill({
         id: `${ID}-pill`,
-        text: "Compatibility",
+        text: "Lorem ipsum",
         x: CONTENT_X,
         y: 84,
-        width: 180,
+        width: Math.ceil(estimateComponentText("Lorem ipsum", 22)) + PILL_PADDING,
         height: 46,
         fontSize: 22,
         color: WKND_COLORS.white,
@@ -283,7 +352,7 @@ export const WKND_MOCKUP_PHONE_LAYOUT: SlideLayoutDefinition = {
       {
         ...createLayoutText({
           id: `${ID}-title`,
-          text: "Cross-device test matrix.",
+          text: "Lorem ipsum dolor sit.",
           x: CONTENT_X,
           y: 150,
           width: CONTENT_WIDTH,
@@ -295,8 +364,8 @@ export const WKND_MOCKUP_PHONE_LAYOUT: SlideLayoutDefinition = {
         }),
         letterSpacing: -3,
       },
-      ...createLegend(),
-      ...createMatrix(),
+      ...createLegend(MATRIX_DEFAULT_LABELS, estimateComponentText),
+      ...createMatrix(MATRIX_DEFAULT_DEVICES, MATRIX_DEFAULT_TESTS, MATRIX_DEFAULT_LABELS),
     ],
   },
 };

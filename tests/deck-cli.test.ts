@@ -523,7 +523,7 @@ test("custom slides on a template: identical until changed, parts move and resty
     assert.deepEqual(withoutIds(based), withoutIds(build({ layout: layout.id, content: layout.example })), layout.id);
     assert.deepEqual(withoutIds(build({ layout: "custom", theme: "black", content: { base: { layout: layout.id, content: layout.example } } })), withoutIds(build({ layout: layout.id, theme: "black", content: layout.example })), `${layout.id} on black`);
   }
-  assert.equal(fixed, 23);
+  assert.equal(fixed, 35);
 
   const example = catalog.layouts.find(item => item.id === "wknd-bento-grid")!.example as Record<string, unknown>;
   const changed = build({ layout: "custom", content: { base: { layout: "wknd-bento-grid", content: { ...example, side: "left" } }, elements: [

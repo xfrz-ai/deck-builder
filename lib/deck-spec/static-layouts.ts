@@ -10,7 +10,18 @@ import { arrangeJournalTwoChecklists } from "@/lib/layouts/wknd-journal-two-chec
 import { arrangeJournalTwoStacks } from "@/lib/layouts/wknd-journal-two-stacks-layout";
 import { arrangeJournalRecommendation } from "@/lib/layouts/wknd-journal-recommendation-layout";
 import { arrangeBeforeAfter } from "@/lib/layouts/wknd-before-after-layout";
+import { arrangeIconFeatures } from "@/lib/layouts/wknd-icon-features-layout";
+import { arrangeIconList } from "@/lib/layouts/wknd-icon-list-layout";
 import { arrangeInvestment } from "@/lib/layouts/wknd-investment-layout";
+import { arrangeImageSplit, IMAGE_SPLIT_DEFAULT_LEAD } from "@/lib/layouts/wknd-image-split-layout";
+import { arrangeLaptopCallouts, LAPTOP_CALLOUT_ORDER } from "@/lib/layouts/wknd-mockup-laptop-callouts-layout";
+import { arrangePhoneMatrix, MATRIX_DEFAULT_DEVICES, MATRIX_DEFAULT_LABELS, MATRIX_DEFAULT_TESTS, MATRIX_MAX_DEVICES, MATRIX_MAX_TESTS, MATRIX_MIN_DEVICES, MATRIX_STATUSES } from "@/lib/layouts/wknd-mockup-phone-layout";
+import { arrangePhoneQa, QA_DEFAULT_ISSUES, QA_DEFAULT_LABELS, QA_MAX_ISSUES, QA_SEVERITIES } from "@/lib/layouts/wknd-mockup-phone-qa-layout";
+import { arrangePhoneRegression } from "@/lib/layouts/wknd-mockup-phone-regression-layout";
+import { arrangePhoneShipped } from "@/lib/layouts/wknd-mockup-phone-shipped-layout";
+import { SOW_DEFAULT_MODULES, SOW_MAX_MODULES_PER_GROUP } from "@/lib/layouts/sow-shared";
+import { arrangeSowModules, SOW_MODULES_DEFAULT_UNIT, SOW_MODULES_MAX_GROUPS, SOW_MODULES_MIN_GROUPS } from "@/lib/layouts/wknd-sow-modules-layout";
+import { arrangeSowOverview, SOW_OVERVIEW_MAX_GROUPS, SOW_OVERVIEW_MIN_GROUPS } from "@/lib/layouts/wknd-sow-overview-layout";
 import { WKND_3D_OBJECTS, type Wknd3dObject } from "@/lib/themes/deck-themes";
 import type { SlideElement } from "@/types/presentation";
 
@@ -70,7 +81,20 @@ export interface StaticChoiceField {
   default: string | number;
 }
 
-export type StaticField = StaticTextField | StaticImageField | StaticListField | StaticChoiceField;
+// Content the layout's `arrange` step reads and draws itself, such as cards
+// whose number of pills follows the content. The builder only checks that a
+// required one is given; `arrange` checks the rest and reports problems.
+// `catalog` describes the field to agents, like the generated descriptions
+// of the other field types.
+export interface StaticDataField {
+  type: "data";
+  description: string;
+  required?: boolean;
+  catalog: Record<string, unknown>;
+  example?: unknown;
+}
+
+export type StaticField = StaticTextField | StaticImageField | StaticListField | StaticChoiceField | StaticDataField;
 
 // What a layout's `arrange` step gets once its fields are filled: the slide's
 // elements by template id, and the content and choices it was filled from.
@@ -144,6 +168,24 @@ const object = (current: Wknd3dObject): StaticChoiceField => ({
 });
 
 const IMAGE_NOTE = "Image URL (https:// or data:image/…). Leave out to keep the placeholder photo.";
+
+// The groups of modules on the SOW templates; their cards are drawn from it.
+const sowModules = (min: number, max: number, withProduct: boolean): StaticDataField => ({
+  type: "data",
+  required: true,
+  description: `${min} to ${max} groups of modules, in order. Each card's size, count and pills follow its modules; a group with many modules needs short names.`,
+  catalog: {
+    type: "array",
+    minItems: min,
+    maxItems: max,
+    items: {
+      title: { type: "string", required: true, description: "The group, one or two words, e.g. \"Apps\" or \"Report\"." },
+      ...(withProduct ? { product: { type: "string", description: "The product or system it belongs to, e.g. \"Dashboard\". Shown small on the card and in the legend." } } : {}),
+      items: { type: "array", minItems: 1, maxItems: SOW_MAX_MODULES_PER_GROUP, required: true, items: { type: "string", description: "A module name of one to three words." } },
+    },
+  },
+  example: SOW_DEFAULT_MODULES.slice(0, max).map(({ product, ...module }) => (withProduct ? { ...module, product } : module)),
+});
 
 // Shared WKND Journal fields.
 const journalKicker = (example: string, keep = false): StaticTextField => text(
@@ -597,6 +639,278 @@ export const STATIC_LAYOUT_CONTENT: readonly StaticLayoutContent[] = [
       object: object("d"),
     },
     objectElement: "object",
+  },
+  {
+    layoutId: "wknd-icon-features",
+    purpose: "Four features or benefits around one photo, two on each side, each with a 3D icon, a title and a sentence or two, under a centred two-tone title.",
+    fields: {
+      highlight: text("title-highlight", "The title's first word or two, in yellow, e.g. \"Built\". Leave out for an all-white title."),
+      title: title("title", "The rest of the one-line title, in white, e.g. \"for every shift\". With the highlight, about 22 characters in all."),
+      intro: text("intro", "Intro of one or two lines."),
+      photo: image("photo", IMAGE_NOTE),
+      items: {
+        type: "list",
+        description: "Exactly four features: top left, top right, bottom left, bottom right.",
+        min: 4,
+        max: 4,
+        itemPrefix: "item-{n}-",
+        fields: {
+          title: text("item-{n}-title", "Two to four words.", { required: true }),
+          body: text("item-{n}-body", "One or two sentences, up to three lines.", { required: true }),
+        },
+      },
+      object: object("stars"),
+    },
+    arrange: arrangeIconFeatures,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-icon-list",
+    purpose: "Two to four features, services or principles as ruled rows, each with a 3D icon, a short title and a description of up to three lines, under a two-tone title.",
+    fields: {
+      highlight: text("title-highlight", "The title's first word or two, in yellow, e.g. \"How\". Leave out for an all-white title."),
+      title: title("title", "The rest of the one-line title, in white, e.g. \"we work\". With the highlight, about 25 characters in all."),
+      intro: text("intro", "Intro of one or two lines."),
+      rows: {
+        type: "list",
+        description: "Two to four rows, top to bottom.",
+        min: 2,
+        max: 4,
+        itemPrefix: "row-{n}-",
+        fields: {
+          title: text("row-{n}-title", "Two to four words.", { required: true }),
+          body: text("row-{n}-body", "Two or three sentences, up to three lines.", { required: true }),
+        },
+      },
+      object: object("d"),
+    },
+    arrange: arrangeIconList,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-image-split",
+    purpose: "Statement on cream beside a full-height photo, with a portrait photo card on the seam: a huge one-line title, a grey lead with one phrase in black, a short note, and a white intro over the photo.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "One short line, about 11 characters."),
+      lead: {
+        type: "data",
+        description: "The lead paragraph, in grey: up to five lines of about 32 characters. Leave out for none.",
+        catalog: { type: "string" },
+        example: IMAGE_SPLIT_DEFAULT_LEAD.text,
+      },
+      leadHighlight: {
+        type: "data",
+        description: "A phrase from the lead, written exactly the same, shown in black: the part to remember. Leave out for an all-grey lead.",
+        catalog: { type: "string" },
+        example: IMAGE_SPLIT_DEFAULT_LEAD.highlight,
+      },
+      body: text("body", "A short note at the bottom left, up to three lines."),
+      intro: text("intro", "Up to four lines in white over the top of the photo, so the photo should be dark there."),
+      photo: image("photo", IMAGE_NOTE),
+      card: image("card", `The portrait photo on the card over the seam. ${IMAGE_NOTE}`),
+      object: object("stars"),
+    },
+    arrange: arrangeImageSplit,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-laptop",
+    purpose: "Laptop showcase on blue: a large laptop with a sample website on screen, and a cream card with a title, a subtitle and a paragraph. The user replaces the laptop picture with a real screen in the editor.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "Up to two short lines."),
+      subtitle: text("subtitle", "One or two lines."),
+      body: text("body", "A paragraph of two or three sentences, up to five lines."),
+      object: object("stars"),
+    },
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-laptop-callouts",
+    purpose: "A laptop in the middle with two or four numbered callout cards beside it, each pointing at the screen: features of a website or app, one card each.",
+    fields: {
+      title: title("title", "One line."),
+      intro: text("intro", "Two or three sentences at the top right, up to three lines."),
+      callouts: {
+        type: "list",
+        description: "Two or four callouts, numbered in reading order: left top, right top, then left bottom, right bottom. Two sit level with the laptop's middle, one each side.",
+        min: 2,
+        max: 4,
+        counts: [2, 4],
+        keys: LAPTOP_CALLOUT_ORDER,
+        itemPrefix: "callout-{n}-",
+        fields: {
+          tag: text("callout-{n}-tag-label", "Small pill beside the number, one or two words. Leave out to hide it.", { pill: true }),
+          title: text("callout-{n}-title", "Three or four words, one line.", { required: true }),
+          body: text("callout-{n}-body", "One sentence, up to two lines.", { required: true }),
+        },
+      },
+      object: object("stars"),
+    },
+    arrange: arrangeLaptopCallouts,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-laptop-website",
+    purpose: "Website launch on cream: a title, subtitle and a long paragraph on the left, and a laptop on the right whose screen shows the site's hero picture under a header bar.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "Up to three short lines."),
+      subtitle: text("subtitle", "One or two lines, such as the project and launch date."),
+      body: text("body", "One long paragraph, up to eight lines."),
+      screen: image("screen", `The site's hero, shown on the laptop's screen under its header bar: a landscape screenshot or photo. ${IMAGE_NOTE}`),
+      object: object("w"),
+    },
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-phone",
+    purpose: "Device test matrix on orange: a phone on the left, and on the right a table of test cases against two to five devices, each cell pass, fail or a minor issue.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "One line."),
+      devices: {
+        type: "data",
+        required: true,
+        description: `The column headers: ${MATRIX_MIN_DEVICES} to ${MATRIX_MAX_DEVICES} devices, browsers or platforms, about 14 characters each. Fewer devices leave a wider name column.`,
+        catalog: { type: "array", minItems: MATRIX_MIN_DEVICES, maxItems: MATRIX_MAX_DEVICES, items: { type: "string", description: "A device name, e.g. \"iPhone 15\"." } },
+        example: MATRIX_DEFAULT_DEVICES,
+      },
+      tests: {
+        type: "data",
+        required: true,
+        description: `The rows: 1 to ${MATRIX_MAX_TESTS} test cases, each with one result per device, in the devices' order.`,
+        catalog: {
+          type: "array",
+          minItems: 1,
+          maxItems: MATRIX_MAX_TESTS,
+          items: {
+            name: { type: "string", required: true, description: "The test case, two or three words." },
+            results: { type: "array", required: true, description: `One per device: ${MATRIX_STATUSES.join(", ")}.`, items: { type: "enum", values: MATRIX_STATUSES } },
+          },
+        },
+        example: MATRIX_DEFAULT_TESTS,
+      },
+      labels: {
+        type: "data",
+        description: `The legend and the first column's header in the deck's language. Leave out to keep ${Object.values(MATRIX_DEFAULT_LABELS).map((label) => `"${label}"`).join(", ")}.`,
+        catalog: { type: "object", items: { testCase: { type: "string" }, pass: { type: "string" }, fail: { type: "string" }, minor: { type: "string" } } },
+      },
+      object: object("w"),
+    },
+    arrange: arrangePhoneMatrix,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-phone-qa",
+    purpose: "QA review on cream: a title and summary on the left, a phone in the middle, and one to four issue cards on the right, each numbered, with a severity badge and a marker on the phone screen.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "Up to two short lines."),
+      subtitle: text("subtitle", "One or two sentences, up to three lines, such as the build tested and what was found."),
+      issues: {
+        type: "data",
+        required: true,
+        description: `1 to ${QA_MAX_ISSUES} issues, from the top of the screen down: each card stays level with its marker, at the header, the hero, a card and the button.`,
+        catalog: {
+          type: "array",
+          minItems: 1,
+          maxItems: QA_MAX_ISSUES,
+          items: {
+            title: { type: "string", required: true, description: "The issue in a few words, about 22 characters; it shares a line with the badge." },
+            description: { type: "string", description: "One line of about 50 characters: what happens, or a measure." },
+            severity: { type: "enum", required: true, values: QA_SEVERITIES },
+          },
+        },
+        example: QA_DEFAULT_ISSUES,
+      },
+      severityLabels: {
+        type: "data",
+        description: `The badges' words in the deck's language. Leave out to keep ${Object.values(QA_DEFAULT_LABELS).map((label) => `"${label}"`).join(", ")}.`,
+        catalog: { type: "object", items: { critical: { type: "string" }, major: { type: "string" }, minor: { type: "string" } } },
+      },
+      object: object("stars"),
+    },
+    arrange: arrangePhoneQa,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-phone-regression",
+    purpose: "Regression check on yellow: a checklist of one to three fixes on the left, and the same screen before (issues marked) and after (each marked fixed) on two phones.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "One line, such as the version that fixed them."),
+      subtitle: text("subtitle", "One or two lines."),
+      beforeLabel: text("before-label-text", "The label over the first phone. Leave out to keep \"Before · v1.0\".", { fallback: "keep" }),
+      afterLabel: text("after-label-text", "The label over the second phone. Leave out to keep \"After · v1.1\".", { fallback: "keep" }),
+      fixes: {
+        type: "list",
+        description: "One to three fixes, in order; fix n is marked on the phones at the header, the hero and the button.",
+        min: 1,
+        max: 3,
+        itemPrefix: "fix-{n}-",
+        fields: { text: text("fix-{n}-text", "What was fixed, up to two lines.", { required: true }) },
+      },
+      object: object("arrow"),
+    },
+    arrange: arrangePhoneRegression,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-mockup-phone-shipped",
+    purpose: "Shipped on cream: two tilted phones, before and after, and on the right a title, a sentence and one to three metrics, each old value struck through next to the new one.",
+    fields: {
+      eyebrow: eyebrow(),
+      title: title("title", "Up to two short lines."),
+      body: text("body", "One sentence, up to two lines."),
+      beforeLabel: text("before-label", "The label over the first phone. Leave out to keep \"Before · v1.0\".", { fallback: "keep" }),
+      afterLabel: text("after-label", "The label over the second phone. Leave out to keep \"After · v1.1\".", { fallback: "keep" }),
+      metrics: {
+        type: "list",
+        description: "One to three metrics.",
+        min: 1,
+        max: 3,
+        itemPrefix: "metric-{n}-",
+        fields: {
+          label: text("metric-{n}-label", "What is measured, a few words.", { required: true }),
+          before: text("metric-{n}-before", "The old value, struck through. Leave out to show only the new one.", { removeWith: ["metric-{n}-before-strike", "metric-{n}-arrow"] }),
+          after: text("metric-{n}-after", "The new value, short, e.g. \"48s\" or \"49%\".", { required: true }),
+        },
+      },
+      object: object("w"),
+    },
+    arrange: arrangePhoneShipped,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-sow-modules",
+    purpose: "Scope of work as two to four groups of modules or features, each a card with its module count and one pill per module.",
+    fields: {
+      eyebrow: eyebrow("eyebrow-label"),
+      title: title("title", "One line, e.g. \"Scope of Work\"."),
+      modules: sowModules(SOW_MODULES_MIN_GROUPS, SOW_MODULES_MAX_GROUPS, false),
+      unit: {
+        type: "data",
+        description: `The word under each count, e.g. "modul" for an Indonesian deck. Leave out to keep "${SOW_MODULES_DEFAULT_UNIT}".`,
+        catalog: { type: "string" },
+      },
+      object: object("w"),
+    },
+    arrange: arrangeSowModules,
+    objectElement: "object",
+  },
+  {
+    layoutId: "wknd-sow-overview",
+    purpose: "Scope of work at a glance: the total number of modules, a bar and legend of their split, and two to four groups as cards with one pill per module.",
+    fields: {
+      eyebrow: eyebrow("eyebrow-label"),
+      title: title("title", "One short line, e.g. \"Scope of Work\"."),
+      subtitle: text("subtitle", "Second title line, in yellow: the project or its products, e.g. \"App & Dashboard\"."),
+      totalLabel: text("total-label", "Line under the big total, which is counted for you. Leave out for an automatic one in English, such as \"modules across 2 products\": set it when the deck is in another language.", { fallback: "keep" }),
+      modules: sowModules(SOW_OVERVIEW_MIN_GROUPS, SOW_OVERVIEW_MAX_GROUPS, true),
+    },
+    arrange: arrangeSowOverview,
   },
   // WKND Journal. The running title (top left) comes from the deck's
   // footer.left or title; page numbers and journal labels are automatic.

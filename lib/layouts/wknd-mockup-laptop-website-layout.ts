@@ -78,7 +78,7 @@ export const WKND_MOCKUP_LAPTOP_WEBSITE_LAYOUT: SlideLayoutDefinition = {
       ...createFrameElements(ID),
       ...createLayoutPill({
         id: `${ID}-pill`,
-        text: "Website",
+        text: "Lorem",
         x: gridX(1),
         y: 239,
         width: 129,
@@ -88,7 +88,7 @@ export const WKND_MOCKUP_LAPTOP_WEBSITE_LAYOUT: SlideLayoutDefinition = {
       {
         ...createLayoutText({
           id: `${ID}-title`,
-          text: "A website that\nfeels like the\nbrand.",
+          text: "Lorem ipsum\ndolor sit amet\nconsectetur.",
           x: gridX(1),
           y: 310,
           width: TEXT_WIDTH,
@@ -101,7 +101,7 @@ export const WKND_MOCKUP_LAPTOP_WEBSITE_LAYOUT: SlideLayoutDefinition = {
       },
       createLayoutText({
         id: `${ID}-subtitle`,
-        text: "WKND.com redesign · launched October 2026",
+        text: "Lorem ipsum dolor · sit amet 2026",
         x: gridX(1),
         y: 520,
         width: TEXT_WIDTH,
@@ -111,7 +111,7 @@ export const WKND_MOCKUP_LAPTOP_WEBSITE_LAYOUT: SlideLayoutDefinition = {
       }),
       createLayoutText({
         id: `${ID}-body`,
-        text: "The new WKND website brings our brand system to life on every screen. Built on a flexible 12–column grid, each page balances bold typography with generous white space, so case studies, services and stories can breathe. Interactive 3D objects respond to scroll and cursor movement, turning a simple visit into a playful, memorable experience — while strict performance budgets keep every page loading in under two seconds.",
+        text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur, excepteur sint occaecat cupidatat non proident.",
         x: gridX(1),
         y: 617,
         width: TEXT_WIDTH,

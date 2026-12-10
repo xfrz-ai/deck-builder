@@ -34,10 +34,10 @@ async function fixture(t: { after: (fn: () => unknown) => void }) {
   return { directory, repository, service: new DeckService(repository) };
 }
 
-test("51 templates and the custom slide build and survive repository restart", async t => {
+test("63 templates and the custom slide build and survive repository restart", async t => {
   const { service, directory } = await fixture(t);
   const catalog = getDeckSpecCatalog();
-  assert.equal(catalog.layouts.length, 52);
+  assert.equal(catalog.layouts.length, 64);
   for (const layout of catalog.layouts) {
     const deck = await service.create({ requestId: layout.id, spec: { style: layout.style, slides: [{ layout: layout.id, content: layout.example }] } });
     assert.equal(deck.validation, "estimated");
@@ -215,6 +215,128 @@ test("testimonial, before-after and investment: optional parts close their gaps"
   assert.match(buildDeckFromSpec({ version: 1, slides: [{ layout: "wknd-testimonial", content: { name: "[Nama]" } }] }).errors[0].path, /quote$/);
 });
 
+test("SOW and icon templates: cards follow their modules, rows close up, and two-tone titles stay on one line", () => {
+  const build = (layout: string, content: Record<string, unknown>) => buildDeckFromSpec({ version: 1, title: "SOW", slides: [{ layout, content }] });
+  const elements = (result: ReturnType<typeof build>) => {
+    assert.deepEqual(result.errors, []);
+    return result.presentation!.slides[0].elements;
+  };
+  const texts = (items: ReturnType<typeof elements>) => items.flatMap(element => element.type === "text" ? [element.text] : []);
+  const cards = (items: ReturnType<typeof elements>) => items.filter(element => element.type === "shape" && element.cornerRadius === 28);
+  const group = (title: string, count: number, product?: string) => ({ title, ...(product ? { product } : {}), items: Array.from({ length: count }, (_, index) => `${title} ${index + 1}`) });
+
+  // SOW Modules: two groups split the width, three use 8 + 9 + 7 columns,
+  // and each card counts its own modules in the deck's language.
+  const two = elements(build("wknd-sow-modules", { title: "Ruang Lingkup", unit: "modul", modules: [group("Mobile", 5), group("Admin", 3)] }));
+  assert.deepEqual(cards(two).map(card => card.width), [888, 888]);
+  assert.ok(texts(two).includes("05") && texts(two).includes("03"));
+  assert.equal(texts(two).filter(text => text === "modul").length, 2);
+  assert.equal(texts(two).filter(text => /^(Mobile|Admin) \d$/.test(text)).length, 8);
+  assert.deepEqual(cards(elements(build("wknd-sow-modules", { title: "Scope", modules: [group("A", 2), group("B", 2), group("C", 2)] }))).map(card => card.width), [584, 660, 508]);
+  // With four, the last column stacks two cards; the lower one grows with its pills.
+  const stacked = (count: number) => cards(elements(build("wknd-sow-modules", { title: "Scope", modules: [group("A", 2), group("B", 2), group("C", 2), group("D", count)] })))[3];
+  assert.equal(stacked(3).height, 232);
+  assert.ok(stacked(10).height > 232);
+  const crowded = build("wknd-sow-modules", { title: "Scope", modules: [{ title: "A", items: Array.from({ length: 24 }, (_, index) => `A long module name ${index}`) }, group("B", 2)] });
+  assert.deepEqual(crowded.errors.map(error => error.path), ["slides[0].content.modules[0].items"]);
+  assert.deepEqual(build("wknd-sow-modules", { title: "Scope" }).errors.map(error => error.path), ["slides[0].content.modules"]);
+  assert.match(build("wknd-sow-modules", { title: "Scope", modules: [group("A", 2)] }).errors[0].message, /2–4 groups; got 1/);
+  assert.match(build("wknd-sow-modules", { title: "Scope", modules: [{ title: "A", items: [] }, group("B", 1)] }).errors[0].path, /modules\[0\]\.items$/);
+
+  // SOW Overview: the total, bar and legend follow the groups; the total's
+  // label is automatic unless given.
+  const overview = elements(build("wknd-sow-overview", { title: "Scope of Work", modules: [group("Web", 7, "Site"), group("CMS", 4, "Strapi"), group("Admin", 1, "Strapi")] }));
+  assert.ok(texts(overview).includes("12"));
+  assert.ok(texts(overview).includes("modules across 2 products"));
+  assert.ok(texts(overview).includes("Web 07"));
+  assert.equal(overview.filter(element => element.type === "shape" && element.height === 24).length, 3);
+  assert.deepEqual(cards(overview).map(card => [card.x, card.height]), [[668, 400], [1276, 824], [668, 400]]);
+  const labelled = elements(build("wknd-sow-overview", { title: "Lingkup", totalLabel: "modul", modules: [group("Web", 2), group("CMS", 2)] }));
+  assert.ok(texts(labelled).includes("modul"));
+  assert.ok(texts(labelled).includes("4"));
+
+  // Icon List: fewer rows drop the rules below the last one.
+  const row = (title: string) => ({ title, body: `${title} body.` });
+  const rules = (count: number) => elements(build("wknd-icon-list", { title: "List", rows: Array.from({ length: count }, (_, index) => row(`Row ${index + 1}`)) })).filter(element => element.type === "shape" && element.height === 1).length;
+  assert.deepEqual([rules(2), rules(3), rules(4)], [3, 4, 5]);
+
+  // Two-tone titles: the parts meet for the new text, a title without a
+  // highlight is centred on its own, and a line too long is reported.
+  const item = (title: string) => ({ title, body: "One sentence." });
+  const items = [1, 2, 3, 4].map(n => item(`Feature ${n}`));
+  const titleParts = (content: Record<string, unknown>) => elements(build("wknd-icon-features", { items, ...content })).filter(element => element.type === "text" && element.fontSize === 104);
+  const [short] = titleParts({ title: "Hi" }).filter(element => element.type === "text" && element.text === "Hi");
+  const [long] = titleParts({ title: "Features" }).filter(element => element.type === "text" && element.text === "Features");
+  assert.ok(short.x > long.x, "A shorter title starts further right, so it stays centred.");
+  const [highlight, rest] = titleParts({ highlight: "Built", title: "for teams" });
+  assert.ok(highlight.type === "text" && rest.type === "text");
+  assert.equal(highlight.align, "right");
+  assert.ok(rest.x - (highlight.x + highlight.width) > 0 && rest.x - (highlight.x + highlight.width) < 20);
+  assert.match(build("wknd-icon-features", { highlight: "Everything", title: "your team needs today", items }).errors.at(-1)!.message, /one line/);
+});
+
+test("mockup and split-photo templates: drawn content follows the data, and what does not fit is reported", () => {
+  const build = (layout: string, content: Record<string, unknown>) => buildDeckFromSpec({ version: 1, title: "Mockups", slides: [{ layout, content }] });
+  const elements = (result: ReturnType<typeof build>) => {
+    assert.deepEqual(result.errors, []);
+    return result.presentation!.slides[0].elements;
+  };
+  const texts = (items: ReturnType<typeof elements>) => items.flatMap(element => element.type === "text" ? [element] : []);
+  const paths = (result: ReturnType<typeof build>) => result.errors.map(error => error.path.replace("slides[0].content.", ""));
+
+  // Laptop callouts: two or four; with two, the pair moves to the middle row.
+  const callout = (tag: string) => ({ tag, title: `${tag} title`, body: "One line body." });
+  const cardRows = (count: number) => elements(build("wknd-mockup-laptop-callouts", { title: "Fitur", callouts: Array.from({ length: count }, (_, index) => callout(`Tag ${index + 1}`)) }))
+    .filter(element => element.type === "shape" && element.width === 450).map(element => element.y);
+  assert.deepEqual(cardRows(4).sort(), [334, 334, 720, 720]);
+  assert.deepEqual(cardRows(2), [527, 527]);
+  assert.match(build("wknd-mockup-laptop-callouts", { title: "Fitur", callouts: [1, 2, 3].map(n => callout(`T${n}`)) }).errors[0].message, /2 or 4 items; got 3/);
+
+  // Device matrix: one column per device, right-aligned, and every result row matches.
+  const matrix = elements(build("wknd-mockup-phone", { title: "Matrix", devices: ["iPhone", "Pixel", "Galaxy"], tests: [{ name: "Login", results: ["pass", "fail", "minor"] }] }));
+  assert.deepEqual(texts(matrix).filter(element => ["iPhone", "Pixel", "Galaxy"].includes(element.text)).map(element => element.x), [1370, 1522, 1674]);
+  assert.deepEqual(texts(matrix).filter(element => ["✓", "✕", "!"].includes(element.text) && element.width === 32).map(element => element.text), ["✓", "✕", "!"]);
+  assert.deepEqual(paths(build("wknd-mockup-phone", { title: "M", devices: ["A", "B"], tests: [{ name: "Login", results: ["pass"] }, { name: "X", results: ["pass", "great"] }] })), ["tests[0].results", "tests[1].results"]);
+  assert.deepEqual(paths(build("wknd-mockup-phone", { title: "M", devices: ["A"], tests: [{ name: "Login", results: ["pass"] }] })), ["devices"]);
+  assert.deepEqual(paths(build("wknd-mockup-phone", { title: "M" })), ["devices", "tests"]);
+
+  // QA: severity labels are the deck's words and their badges fit them.
+  const qa = elements(build("wknd-mockup-phone-qa", { title: "QA", issues: [{ title: "Login", severity: "critical" }, { title: "Logo", description: "Blur.", severity: "minor" }], severityLabels: { critical: "Kritis", major: "Sedang", minor: "Ringan" } }));
+  const badges = texts(qa).filter(element => ["Kritis", "Ringan"].includes(element.text));
+  assert.equal(badges.length, 2);
+  assert.ok(badges[1].width > badges[0].width, "A longer label gets a wider badge.");
+  assert.ok(!texts(qa).some(element => element.text === "3"), "Only the given issues are drawn.");
+  assert.deepEqual(paths(build("wknd-mockup-phone-qa", { title: "QA", issues: [{ title: "A", severity: "huge" }, { title: "A title far too long to share its line with a badge", severity: "minor" }] })), ["issues[0].severity", "issues[1].title"]);
+  assert.match(build("wknd-mockup-phone-qa", { title: "QA", issues: Array.from({ length: 5 }, () => ({ title: "A", severity: "minor" })) }).errors[0].message, /1–4 issues; got 5/);
+
+  // Regression: fixes stack under each other, closer when a fix takes one line.
+  const fixTops = (fixes: string[]) => texts(elements(build("wknd-mockup-phone-regression", { title: "Fix", fixes: fixes.map(text => ({ text })) }))).filter(element => fixes.includes(element.text)).map(element => element.y);
+  assert.deepEqual(fixTops(["Short one", "Second"]), [490, 540]);
+  assert.deepEqual(fixTops(["A much longer fix description that will surely wrap onto a second line here", "Second"]), [490, 570]);
+  const versions = texts(elements(build("wknd-mockup-phone-regression", { title: "Fix", beforeLabel: "Sebelum · v1.0.0", fixes: [{ text: "One" }] })));
+  assert.ok(versions.find(element => element.text === "Sebelum · v1.0.0")!.width > 173, "The version label grows with its text.");
+
+  // Shipped: a metric without a before value has no strike or arrow; a
+  // label too long beside its values is reported.
+  const shipped = elements(build("wknd-mockup-phone-shipped", { title: "Shipped", metrics: [{ label: "Crash", after: "0" }, { label: "Harga", before: "Rp 1.200.000", after: "Rp 900.000" }] }));
+  assert.equal(texts(shipped).filter(element => element.text === "→").length, 1);
+  const before = texts(shipped).find(element => element.text === "Rp 1.200.000")!;
+  const strike = shipped.find(element => element.type === "shape" && element.height < 3 && element.y > before.y && element.y < before.y + before.height)!;
+  assert.ok(strike.x >= before.x && strike.x + strike.width <= before.x + before.width, "The strike sits on the before value.");
+  assert.ok(paths(build("wknd-mockup-phone-shipped", { title: "S", metrics: [{ label: "A very long metric label that keeps going and going", before: "Rp 1.200.000", after: "Rp 900.000" }] })).includes("metrics[0]"));
+
+  // Split photo: the highlight is its own dark run inside the muted lead.
+  const split = texts(elements(build("wknd-image-split", { title: "Kami", lead: "Kami membangun aplikasi yang cepat dan mudah dipakai.", leadHighlight: "cepat" })));
+  const highlight = split.find(element => element.text === "cepat")!;
+  const lead = split.find(element => element.text.startsWith("Kami membangun"))!;
+  assert.notEqual(highlight.color, lead.color);
+  assert.equal(highlight.y, lead.y);
+  assert.ok(highlight.x > lead.x);
+  assert.deepEqual(paths(build("wknd-image-split", { title: "Kami", lead: "Kami membangun aplikasi.", leadHighlight: "lambat" })), ["leadHighlight"]);
+  assert.match(build("wknd-image-split", { title: "Kami", lead: "Kata ".repeat(60) }).errors[0].message, /lines and 5 fit/);
+  assert.deepEqual(paths(build("wknd-image-split", { title: "Kami", leadHighlight: "x" })), ["leadHighlight"]);
+});
+
 test("stable identity, one-slide updates, insert position, and persistent idempotent retries", async t => {
   const { service, directory } = await fixture(t);
   const created = await service.create({ requestId: "create", spec });
@@ -255,7 +377,7 @@ test("concurrent updates and stale browser saves cannot overwrite the committed 
 
 test("invalid builder input and unsupported layouts never commit partial output", async t => {
   const { service, directory } = await fixture(t);
-  await assert.rejects(service.create({ requestId: "partial", spec: { slides: [...spec.slides, { layout: "wknd-image-split" }] } }), isCode("UNSUPPORTED_LAYOUT"));
+  await assert.rejects(service.create({ requestId: "partial", spec: { slides: [...spec.slides, { layout: "wknd-no-such-layout" }] } }), isCode("UNSUPPORTED_LAYOUT"));
   await assert.rejects(service.create({ requestId: "overflow", spec: { slides: [{ layout: "wknd-cover-brand", content: { title: "W".repeat(200) } }] } }), isCode("BUILD_FAILED"));
   await assert.rejects(service.create({ requestId: "shape", spec: { slides: [{ layout: "wknd-questions", content: { steps: [] } }] } }), isCode("BUILD_FAILED"));
   await assert.rejects(service.create({ requestId: "remote", spec: { slides: [{ layout: "wknd-image-chapter", content: { title: "Test", background: "https://example.com/test.png" } }] } }), isCode("EXTERNAL_ASSET"));
@@ -359,7 +481,7 @@ test("authenticated loopback API, exact backup, ten real MCP stdio tools and the
     return result.structuredContent as Record<string, unknown>;
   }
   const catalog = await call("list_layouts", {});
-  assert.equal((catalog.layouts as unknown[]).length, 52);
+  assert.equal((catalog.layouts as unknown[]).length, 64);
   const styles = await call("get_brand_styles", {});
   assert.equal(styles.fontFamily, "Plus Jakarta Sans");
   const created = await call("create_deck", { requestId: "stdio-create", spec });
@@ -373,7 +495,7 @@ test("authenticated loopback API, exact backup, ten real MCP stdio tools and the
   assert.equal(preview.screenshot, null);
   const added = await call("add_slide", { deckId: created.deckId, expectedRevision: 2, requestId: "stdio-add", slideSpec: spec.slides[1] });
   assert.equal(added.revision, 3);
-  const invalid = await client.callTool({ name: "add_slide", arguments: { deckId: created.deckId, expectedRevision: 3, requestId: "unsupported", slideSpec: { layout: "wknd-image-split" } } });
+  const invalid = await client.callTool({ name: "add_slide", arguments: { deckId: created.deckId, expectedRevision: 3, requestId: "unsupported", slideSpec: { layout: "wknd-no-such-layout" } } });
   assert.equal(invalid.isError, true);
   assert.equal((invalid.structuredContent as { error: { code: string } }).error.code, "UNSUPPORTED_LAYOUT");
 });

@@ -99,6 +99,7 @@ The same arc does not mean the same layouts. Choose each slide's layout from wha
 - an observation from research, interviews or a visit, shown with a photo → `wknd-image-field-notes`, or `wknd-image-text-photo` / `wknd-image-photo-text` when one photo and a few paragraphs tell it
 - background or context that needs a few paragraphs of prose → `wknd-full-text-paragraphs`
 - a claim, two or three points and a quote from the client or a user → `wknd-full-text`
+- one point of view in a sentence or two, with its key phrase picked out, beside a photo → `wknd-image-split`
 
 **Impact**
 
@@ -113,8 +114,11 @@ The same arc does not mean the same layouts. Choose each slide's layout from wha
 - two or three services or pillars, each with detail and bullets → `wknd-bento-columns`
 - two or three short principles for how we will work → `wknd-image-approach`
 - four features or benefits, with a call to action → `wknd-bento-grid`
+- four features or benefits of one product, around a photo of it → `wknd-icon-features`
+- two to four services, features or principles as a list, each with a short description → `wknd-icon-list`
 - two to four creative directions, moods or concepts → `wknd-image-moods`
 - references, materials or visual inspiration → `wknd-image-materials`
+- a product or app on a laptop, with a short description → `wknd-mockup-laptop`, or `wknd-mockup-laptop-callouts` for two or four features pointed out on it. Their screens show a sample app; for the client's own site, with a screenshot, use `wknd-mockup-laptop-website`
 
 **Proof**
 
@@ -123,14 +127,17 @@ The same arc does not mean the same layouts. Choose each slide's layout from wha
 - results as numbers → `wknd-stats`
 - a client or user in their own words, with their name → `wknd-testimonial`, only with a quote the user gave you
 - how the client's work changed, before and after → `wknd-before-after`
+- what a release changed, old and new version side by side with one to three numbers → `wknd-mockup-phone-shipped`, or `wknd-mockup-phone-regression` for one to three fixes
 
 **Plan**
 
 - phases told as a journey toward a launch → `wknd-timeline-road`
 - phases where each one builds on the one before → `wknd-timeline-steps`
 - work spread over months or quarters → `wknd-timeline-roadmap`
+- what we will build, as groups of modules or features → `wknd-sow-modules`, or `wknd-sow-overview` when the total number of modules and how they split matter
 - who leads and who supports in each phase → `wknd-table-scope`
 - open issues or bugs by severity → `wknd-table-bug-triage`
+- test results per device → `wknd-mockup-phone`; up to four QA findings marked on a phone screen, by severity → `wknd-mockup-phone-qa`
 
 **Team**
 

@@ -94,7 +94,7 @@ export const WKND_MOCKUP_LAPTOP_LAYOUT: SlideLayoutDefinition = {
       }),
       ...createLayoutPill({
         id: `${ID}-pill`,
-        text: "Built for big screens",
+        text: "Lorem ipsum",
         x: CONTENT_X,
         y: CARD_Y + 40,
         width: 240,
@@ -104,7 +104,7 @@ export const WKND_MOCKUP_LAPTOP_LAYOUT: SlideLayoutDefinition = {
       {
         ...createLayoutText({
           id: `${ID}-title`,
-          text: "Case studies,\nupgraded.",
+          text: "Lorem ipsum,\ndolor sit.",
           x: CONTENT_X,
           y: CARD_Y + 110,
           width: CONTENT_WIDTH,
@@ -117,7 +117,7 @@ export const WKND_MOCKUP_LAPTOP_LAYOUT: SlideLayoutDefinition = {
       },
       createLayoutText({
         id: `${ID}-subtitle`,
-        text: "Desktop-first layouts for long-form\nstories.",
+        text: "Lorem ipsum dolor sit amet,\nconsectetur.",
         x: CONTENT_X,
         y: CARD_Y + 242,
         width: CONTENT_WIDTH,
@@ -127,7 +127,7 @@ export const WKND_MOCKUP_LAPTOP_LAYOUT: SlideLayoutDefinition = {
       }),
       createLayoutText({
         id: `${ID}-body`,
-        text: "Designed desktop-first for the people who hire us: marketing leads reviewing work on a laptop between meetings. Large imagery, clear hierarchy and a sticky contact button make it easy to scan a case study in under a minute and reach out in one click.",
+        text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo.",
         x: CONTENT_X,
         y: CARD_Y + 334,
         width: CONTENT_WIDTH,

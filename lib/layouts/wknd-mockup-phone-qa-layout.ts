@@ -1,4 +1,5 @@
 import { createFrameElements } from "@/lib/backgrounds/background-themes";
+import type { StaticArrangeContext } from "@/lib/deck-spec/static-layouts";
 import type { SlideLayoutDefinition } from "@/lib/layouts/layout-definition";
 import {
   createLayoutPhone,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/layouts/layout-elements";
 import { gridX, LAYOUT_GRID } from "@/lib/layouts/layout-grid";
 import { createLayoutText } from "@/lib/layouts/layout-text";
+import { estimateComponentText, measureForLayout, type MeasureComponentText } from "@/lib/text/component-text";
 import type { SlideElement } from "@/types/presentation";
 
 const ID = "wknd-mockup-phone-qa";
@@ -27,71 +29,47 @@ const BADGE_HEIGHT = 34;
 const BADGE_DOT = 7;
 const BADGE_PADDING = 16;
 
-type Severity = "critical" | "major" | "minor";
+export const QA_SEVERITIES = ["critical", "major", "minor"] as const;
+type Severity = (typeof QA_SEVERITIES)[number];
+export type QaSeverityLabels = Record<Severity, string>;
 
-const SEVERITY_STYLES: Record<
-  Severity,
-  { fill: string; ink: string; label: string; labelWidth: number }
-> = {
-  critical: {
-    label: "Critical",
-    labelWidth: 56,
-    fill: WKND_COLORS.orange,
-    ink: WKND_COLORS.white,
-  },
-  major: {
-    label: "Major",
-    labelWidth: 44,
-    fill: WKND_COLORS.yellow,
-    ink: WKND_COLORS.black,
-  },
-  minor: {
-    label: "Minor",
-    labelWidth: 44,
-    fill: "#ECE8DE",
-    ink: WKND_COLORS.black,
-  },
+const SEVERITY_STYLES: Record<Severity, { fill: string; ink: string }> = {
+  critical: { fill: WKND_COLORS.orange, ink: WKND_COLORS.white },
+  major: { fill: WKND_COLORS.yellow, ink: WKND_COLORS.black },
+  minor: { fill: "#ECE8DE", ink: WKND_COLORS.black },
 };
+export const QA_DEFAULT_LABELS: QaSeverityLabels = { critical: "Critical", major: "Major", minor: "Minor" };
 
-// `marker` is the point on the 360×740 phone source the issue refers to.
-// `titleWidth` is the measured width of the title at 23px, so the severity
-// badge can follow it.
-const ISSUES: readonly {
-  description: string;
-  marker: { x: number; y: number };
-  severity: Severity;
+export interface QaIssue {
   title: string;
-  titleWidth: number;
-}[] = [
-  {
-    title: "Status bar overlaps header",
-    titleWidth: 284,
-    description: "On notched devices the header sits under the status bar.",
-    severity: "major",
-    marker: { x: 309, y: 72 },
-  },
-  {
-    title: "Hero image loads slowly",
-    titleWidth: 257,
-    description: "3.8s on 4G — image is 2.4 MB, not compressed.",
-    severity: "major",
-    marker: { x: 266, y: 272 },
-  },
-  {
-    title: "Low text contrast",
-    titleWidth: 186,
-    description: "Card subtitle is 3.1:1 — below WCAG AA (4.5:1).",
-    severity: "minor",
-    marker: { x: 246, y: 508 },
-  },
-  {
-    title: "CTA clipped on small screens",
-    titleWidth: 307,
-    description: "Button is cut off on iPhone SE; users can't continue.",
-    severity: "critical",
-    marker: { x: 309, y: 658 },
-  },
+  description?: string;
+  severity: Severity;
+}
+
+// Issue n points at slot n's marker, a point on the 360×740 phone source
+// (the header, the hero, a card and the button).
+const MARKERS = [
+  { x: 309, y: 72 },
+  { x: 266, y: 272 },
+  { x: 246, y: 508 },
+  { x: 309, y: 658 },
+] as const;
+export const QA_MAX_ISSUES = MARKERS.length;
+
+export const QA_DEFAULT_ISSUES: readonly QaIssue[] = [
+  { title: "Lorem ipsum dolor sit", description: "Lorem ipsum dolor sit amet, consectetur adipiscing.", severity: "major" },
+  { title: "Consectetur adipiscing", description: "Sed do eiusmod tempor incididunt ut labore et dolore.", severity: "major" },
+  { title: "Sed do eiusmod", description: "Ut enim ad minim veniam, quis nostrud exercitation.", severity: "minor" },
+  { title: "Tempor incididunt ut labore", description: "Duis aute irure dolor in reprehenderit in voluptate.", severity: "critical" },
 ];
+
+const TITLE_SPACING = -TITLE_SIZE * 0.02;
+const TEXT_X = CARD_X + 79;
+const TEXT_RIGHT = CONTENT_RIGHT - 24;
+const DESCRIPTION_SIZE = 17;
+
+const titleWidth = (title: string, measure: MeasureComponentText) => Math.ceil(measureForLayout(measure, title, TITLE_SIZE, 600, TITLE_SPACING));
+const badgeLabelWidth = (label: string, measure: MeasureComponentText) => Math.ceil(measureForLayout(measure, label, 16, 600));
 
 const phone = createLayoutPhone({
   id: `${ID}-phone`,
@@ -142,11 +120,14 @@ function createMarker(
 function createSeverityBadge(
   id: string,
   severity: Severity,
+  label: string,
   x: number,
   centerY: number,
+  measure: MeasureComponentText,
 ): SlideElement[] {
   const style = SEVERITY_STYLES[severity];
-  const width = BADGE_PADDING * 2 + BADGE_DOT + 7 + style.labelWidth;
+  const labelWidth = badgeLabelWidth(label, measure);
+  const width = BADGE_PADDING * 2 + BADGE_DOT + 7 + labelWidth;
   const y = Math.round(centerY - BADGE_HEIGHT / 2);
 
   return [
@@ -171,10 +152,10 @@ function createSeverityBadge(
     }),
     createLayoutText({
       id: `${id}-label`,
-      text: style.label,
+      text: label,
       x: x + BADGE_PADDING + BADGE_DOT + 7,
       y,
-      width: style.labelWidth + 4,
+      width: labelWidth + 4,
       height: BADGE_HEIGHT,
       fontSize: 16,
       fontWeight: 600,
@@ -185,15 +166,19 @@ function createSeverityBadge(
 }
 
 function createIssue(
-  issue: (typeof ISSUES)[number],
+  issue: QaIssue,
   index: number,
+  labels: QaSeverityLabels,
+  measure: MeasureComponentText,
 ): SlideElement[] {
   const id = `${ID}-issue-${index + 1}`;
-  const markerX = PHONE_X + issue.marker.x * PHONE_SCALE;
-  const centerY = Math.round(PHONE_Y + issue.marker.y * PHONE_SCALE);
+  const marker = MARKERS[index];
+  const markerX = PHONE_X + marker.x * PHONE_SCALE;
+  const centerY = Math.round(PHONE_Y + marker.y * PHONE_SCALE);
   const cardY = centerY - CARD_HEIGHT / 2;
-  const textX = CARD_X + 79;
+  const textX = TEXT_X;
   const titleCenterY = centerY - 12;
+  const width = titleWidth(issue.title, measure);
 
   return [
     // Dashed leader from the phone marker towards the card.
@@ -228,30 +213,32 @@ function createIssue(
         text: issue.title,
         x: textX,
         y: Math.round(titleCenterY - 14),
-        width: issue.titleWidth + 8,
+        width: width + 8,
         height: 28,
         fontSize: TITLE_SIZE,
         fontWeight: 600,
       }),
-      letterSpacing: -TITLE_SIZE * 0.02,
+      letterSpacing: TITLE_SPACING,
     },
     ...createSeverityBadge(
       `${id}-severity`,
       issue.severity,
-      textX + issue.titleWidth + 13,
+      labels[issue.severity],
+      textX + width + 13,
       titleCenterY,
+      measure,
     ),
-    createLayoutText({
+    ...(issue.description ? [createLayoutText({
       id: `${id}-description`,
       text: issue.description,
       x: textX,
       y: centerY + 13,
-      width: CONTENT_RIGHT - textX - 24,
+      width: TEXT_RIGHT - textX,
       height: 26,
-      fontSize: 17,
+      fontSize: DESCRIPTION_SIZE,
       lineHeight: 1.5,
       color: WKND_COLORS.muted,
-    }),
+    })] : []),
     ...createMarker(`${id}-marker`, index + 1, markerX, centerY),
   ];
 }
@@ -275,17 +262,17 @@ export const WKND_MOCKUP_PHONE_QA_LAYOUT: SlideLayoutDefinition = {
       ...createFrameElements(ID),
       ...createLayoutPill({
         id: `${ID}-pill`,
-        text: "QA Testing",
+        text: "Lorem ipsum",
         x: gridX(1),
         y: 293,
-        width: 150,
+        width: Math.ceil(estimateComponentText("Lorem ipsum", 22)) + 48,
         height: 46,
         fontSize: 22,
       }),
       {
         ...createLayoutText({
           id: `${ID}-title`,
-          text: "Home screen\nreview.",
+          text: "Lorem ipsum\ndolor sit.",
           x: gridX(1),
           y: 388,
           width: 480,
@@ -298,7 +285,7 @@ export const WKND_MOCKUP_PHONE_QA_LAYOUT: SlideLayoutDefinition = {
       },
       createLayoutText({
         id: `${ID}-subtitle`,
-        text: "Sprint 12 · Build v2.4.0 · iOS & Android. Four issues found during exploratory testing.",
+        text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt.",
         x: gridX(1),
         y: 540,
         width: 420,
@@ -307,7 +294,48 @@ export const WKND_MOCKUP_PHONE_QA_LAYOUT: SlideLayoutDefinition = {
         lineHeight: 1.5,
         color: WKND_COLORS.muted,
       }),
-      ...ISSUES.flatMap(createIssue),
+      ...QA_DEFAULT_ISSUES.flatMap((issue, index) => createIssue(issue, index, QA_DEFAULT_LABELS, estimateComponentText)),
     ],
   },
 };
+
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+// Deck spec: draws `issues`, one to four, each pointing at its slot on the
+// phone, with severity badges labelled from `severityLabels`.
+export function arrangePhoneQa({ content, elements, error, id, measure }: StaticArrangeContext) {
+  const { issues, severityLabels } = content;
+  const labels = { ...QA_DEFAULT_LABELS };
+  if (severityLabels !== undefined) {
+    if (typeof severityLabels !== "object" || severityLabels === null || Array.isArray(severityLabels)) error("severityLabels", "Use an object with critical, major and minor labels.");
+    else for (const severity of QA_SEVERITIES) {
+      const value = (severityLabels as Record<string, unknown>)[severity];
+      if (nonEmpty(value)) labels[severity] = value.trim();
+    }
+  }
+  if (issues === undefined || issues === null) return;
+  if (!Array.isArray(issues) || issues.length < 1 || issues.length > QA_MAX_ISSUES) {
+    error("issues", `Use an array of 1–${QA_MAX_ISSUES} issues${Array.isArray(issues) ? `; got ${issues.length}` : ""}.`);
+    return;
+  }
+  const read: QaIssue[] = [];
+  issues.forEach((item, index) => {
+    const path = `issues[${index}]`;
+    const { description, severity, title } = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
+    if (!nonEmpty(title)) error(`${path}.title`, "This field is required.");
+    if (description !== undefined && typeof description !== "string") error(`${path}.description`, "Use a text string.");
+    if (!QA_SEVERITIES.includes(severity as Severity)) error(`${path}.severity`, `Use one of: ${QA_SEVERITIES.join(", ")}.`);
+    if (!nonEmpty(title) || !QA_SEVERITIES.includes(severity as Severity)) return;
+    const issue: QaIssue = { title: title.trim(), severity: severity as Severity, ...(nonEmpty(description) ? { description: description.trim() } : {}) };
+    // The title and its badge share one line; the description has one too.
+    const badge = BADGE_PADDING * 2 + BADGE_DOT + 7 + badgeLabelWidth(labels[issue.severity], measure);
+    if (TEXT_X + titleWidth(issue.title, measure) + 13 + badge > TEXT_RIGHT) error(`${path}.title`, "Too long to share the card's line with its severity badge: about 22 characters fit. Shorten it.");
+    if (issue.description && measureForLayout(measure, issue.description, DESCRIPTION_SIZE) > TEXT_RIGHT - TEXT_X) error(`${path}.description`, "Too long for the card's one line: about 50 characters fit. Shorten it.");
+    read.push(issue);
+  });
+  if (read.length !== issues.length) return;
+  for (const key of [...elements.keys()]) if (key.startsWith(id("issue-"))) elements.delete(key);
+  read.forEach((issue, index) => {
+    for (const element of createIssue(issue, index, labels, measure)) elements.set(element.id, element);
+  });
+}
