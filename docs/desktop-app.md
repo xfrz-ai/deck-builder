@@ -28,7 +28,7 @@ Kalau suatu bundle butuh cangkang lebih baru (`shellApi` naik), app menawarkan h
 ```sh
 npm run desktop                 # build lengkap lalu buka app (development)
 npm run desktop:quick           # pakai build web terakhir
-npm run desktop:package         # build + bungkus untuk OS ini: .dmg (Mac arm64) atau WKND-Deck-Setup-<versi>-x64.exe (Windows)
+npm run desktop:package         # build + bungkus untuk OS ini: .dmg Mac arm64 + x64 (Intel) atau WKND-Deck-Setup-<versi>-x64.exe (Windows)
 npm run desktop:release-bundle  # dari dist-desktop/bundle: zip + latest.json di dist-desktop/release/
 npm run test:desktop            # test verifikasi dan pemasangan update
 ```

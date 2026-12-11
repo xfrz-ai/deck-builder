@@ -1,7 +1,8 @@
 // Packages dist-desktop/ (from build-desktop.ts) into the desktop app for the
 // machine it runs on:
-// - macOS: dist-desktop/app/WKND Deck-<version>-arm64.dmg and .zip, plus the
-//   .app in dist-desktop/app/mac-arm64/.
+// - macOS: dist-desktop/app/WKND Deck-<version>-arm64.dmg (Apple Silicon) and
+//   WKND Deck-<version>-x64.dmg (Intel), each with a .zip, plus the .apps in
+//   dist-desktop/app/mac-arm64/ and mac/.
 // - Windows: dist-desktop/app/WKND-Deck-Setup-<version>-x64.exe, an installer
 //   that needs no admin rights (it installs for the current user).
 // WKND_DECK_APP_OUT writes them elsewhere, e.g. while a release upload is
@@ -44,16 +45,27 @@ async function main() {
   }, null, 2));
 
   const windows = process.platform === "win32";
+  // Mac: one app per architecture, Apple Silicon and Intel.
+  const arches = windows ? [Arch.x64] : [Arch.arm64, Arch.x64];
+  for (const arch of arches) await packageFor(arch, windows, rootPackage.devDependencies.electron);
+  console.log(`Packaged ${appDir}`);
+}
+
+async function packageFor(arch: Arch, windows: boolean, electronVersion: string) {
+  // The installed Electron only fits this machine's architecture.
+  const installedElectron = join(root, "node_modules/electron/dist");
+  const reuseElectron = existsSync(installedElectron) && Arch[arch] === process.arch;
   await build({
-    targets: windows ? Platform.WINDOWS.createTarget(["nsis"], Arch.x64) : Platform.MAC.createTarget(["dmg", "zip"], Arch.arm64),
+    targets: windows ? Platform.WINDOWS.createTarget(["nsis"], arch) : Platform.MAC.createTarget(["dmg", "zip"], arch),
     projectDir: stage,
     config: {
       appId: "com.weekendinc.wknd-deck",
       productName: "WKND Deck",
-      electronVersion: rootPackage.devDependencies.electron,
-      // Reuse the installed Electron instead of downloading it again; where
-      // npm left none (as on CI), electron-builder downloads the same version.
-      ...(existsSync(join(root, "node_modules/electron/dist")) ? { electronDist: join(root, "node_modules/electron/dist") } : {}),
+      electronVersion,
+      // Reuse the installed Electron instead of downloading it again; for the
+      // other architecture, or where npm left none (as on CI),
+      // electron-builder downloads the same version.
+      ...(reuseElectron ? { electronDist: installedElectron } : {}),
       directories: { output: appDir },
       files: ["shell.cjs", "package.json"],
       extraResources: [{ from: join(outDir, "bundle"), to: "bundle" }],
@@ -69,7 +81,8 @@ async function main() {
         hardenedRuntime: false,
         notarize: false,
       },
-      dmg: { title: "WKND Deck" },
+      // Arch in every name, so the Intel DMG reads "-x64" instead of none.
+      dmg: { title: "WKND Deck", artifactName: "${productName}-${version}-${arch}.${ext}" },
       win: {
         // The full square artwork; electron-builder makes the .ico from it.
         icon: join(root, "electron/icon-source.png"),
@@ -83,7 +96,6 @@ async function main() {
       publish: null,
     },
   });
-  console.log(`Packaged ${appDir}`);
 }
 
 main().catch((error) => {

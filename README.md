@@ -43,9 +43,10 @@ Download it from the [latest release](https://github.com/xfrz-ai/deck-builder/re
 | Platform | File |
 |---|---|
 | macOS 12 or later, Apple Silicon (M1 to M4) | `WKND.Deck-<version>-arm64.dmg` |
+| macOS 12 or later, Intel | `WKND.Deck-<version>-x64.dmg` |
 | Windows 10 or 11, 64-bit (trial) | `WKND-Deck-Setup-<version>-x64.exe` |
 
-The app isn't signed yet, so macOS and Windows ask once before they open it. The [Mac guide](docs/install-mac.md) and [Windows guide](docs/install-windows.md) (Indonesian) show what to click. Intel Macs and Linux aren't supported yet.
+The app isn't signed yet, so macOS and Windows ask once before they open it. The [Mac guide](docs/install-mac.md) and [Windows guide](docs/install-windows.md) (Indonesian) show what to click. Linux isn't supported yet.
 
 ### Sign in to an agent
 
